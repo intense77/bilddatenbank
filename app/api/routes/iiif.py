@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.services.iiif_service import iiif_service
+from app.services.metadata_db import metadata_db
 
 router = APIRouter(prefix="/iiif", tags=["IIIF Image API 3.0"])
 
@@ -15,6 +16,13 @@ async def get_iiif_info(identifier: str, request: Request):
     """
     Liefert die IIIF Image API 3.0 info.json Spezifikation für ein Archivbild.
     """
+    file_path = iiif_service.decode_identifier(identifier)
+    if metadata_db.is_item_blocked(file_path):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
+        )
+
     base_url = str(request.base_url).rstrip("/")
     # Falls hinter Reverse-Proxy gelaufen
     forwarded_proto = request.headers.get("x-forwarded-proto")
@@ -30,6 +38,40 @@ async def get_iiif_info(identifier: str, request: Request):
             "Access-Control-Allow-Origin": "*",
             "Access-Control-Allow-Methods": "GET, OPTIONS",
             "Link": '<http://iiif.io/api/image/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
+
+
+@router.get("/{identifier}/manifest.json")
+@router.get("/{identifier}/manifest")
+async def get_iiif_manifest(identifier: str, request: Request):
+    """
+    Liefert das IIIF Presentation API 3.0 Manifest für ein Archivbild.
+    Bündelt Vorder- und Rückseiten (Recto/Verso) automatisch in zwei Canvases
+    für Mirador, Universal Viewer und OpenSeadragon.
+    """
+    file_path = iiif_service.decode_identifier(identifier)
+    if metadata_db.is_item_blocked(file_path):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
+        )
+
+    base_url = str(request.base_url).rstrip("/")
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    forwarded_host = request.headers.get("x-forwarded-host")
+    if forwarded_proto and forwarded_host:
+        base_url = f"{forwarded_proto}://{forwarded_host}"
+
+    manifest = iiif_service.get_manifest(identifier, base_url=base_url)
+    return JSONResponse(
+        content=manifest,
+        media_type='application/ld+json;profile="http://iiif.io/api/presentation/3/context.json"',
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, OPTIONS",
+            "Link": '<http://iiif.io/api/presentation/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
             "Cache-Control": "public, max-age=86400",
         },
     )
@@ -54,6 +96,13 @@ async def get_iiif_tile(
     Format: {region}/{size}/{rotation}/{quality}.{format}
     Beispiel: /api/iiif/XYZ/0,0,512,512/512,/0/default.webp
     """
+    file_path = iiif_service.decode_identifier(identifier)
+    if metadata_db.is_item_blocked(file_path):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
+        )
+
     if "." not in quality_and_format:
         raise HTTPException(
             status_code=400,

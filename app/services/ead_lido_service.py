@@ -102,10 +102,15 @@ class EadLidoService:
             unittitle = ET.SubElement(did, "unittitle")
             unittitle.text = it.get("title") or it.get("file_name") or f"Fotodokument {idx}"
 
-            # Datierung
-            if it.get("date"):
+            # Datierung (inkl. ISO-8601 Datumsnormalisierung nach ISAD(G))
+            date_val = str(it.get("date", "")).strip() if it.get("date") else None
+            if date_val:
                 unitdate = ET.SubElement(did, "unitdate")
-                unitdate.text = str(it.get("date"))
+                unitdate.text = date_val
+                import re
+                iso_match = re.search(r"(\d{4}(?:-\d{2}-\d{2})?)", date_val)
+                if iso_match:
+                    unitdate.set("normal", iso_match.group(1))
 
             # Urheber / Fotograf
             if it.get("creator"):
@@ -178,6 +183,13 @@ class EadLidoService:
             rec_id = it.get("signature") or it.get("file_name") or f"obj_{idx:04d}"
             lido_rec_id = ET.SubElement(lido, "lido:lidoRecID", {"lido:source": archive_name, "lido:type": "local"})
             lido_rec_id.text = rec_id
+
+            # LIDO 1.1 Pflichtelement: lido:category (nach lidoRecID)
+            category = ET.SubElement(lido, "lido:category")
+            cat_concept = ET.SubElement(category, "lido:conceptID", {"lido:type": "URI", "lido:source": "CIDOC-CRM"})
+            cat_concept.text = "http://terminology.lido-schema.org/lido00099"
+            cat_term = ET.SubElement(category, "lido:term", {"xml:lang": "de"})
+            cat_term.text = "Kulturgut / Physisches Objekt"
 
             # 1. Deskriptive Metadaten
             desc_meta = ET.SubElement(lido, "lido:descriptiveMetadata", {"xml:lang": "de"})
@@ -254,7 +266,7 @@ class EadLidoService:
                     actor_p_val = ET.SubElement(actor_p_set, "lido:appellationValue")
                     actor_p_val.text = str(p_name)
 
-            # 2. Administrative Metadaten (Rechte & Ressource / Master-Scan)
+            # 2. Administrative Metadaten (Rechte, RecordWrap & Ressource / Master-Scan)
             admin_meta = ET.SubElement(lido, "lido:administrativeMetadata", {"xml:lang": "de"})
             rights_wrap = ET.SubElement(admin_meta, "lido:rightsWorkWrap")
             rights_set = ET.SubElement(rights_wrap, "lido:rightsSet")
@@ -262,6 +274,28 @@ class EadLidoService:
             term_rights = ET.SubElement(rights_type, "lido:term")
             term_rights.text = "Gemeinfrei / Bildbestand im kirchlichen Archiv"
 
+            # LIDO 1.1 Pflichtelement: lido:recordWrap (Metadaten-Verwaltung & Herkunft)
+            record_wrap = ET.SubElement(admin_meta, "lido:recordWrap")
+            rec_id_elem = ET.SubElement(record_wrap, "lido:recordID", {"lido:type": "local"})
+            rec_id_elem.text = rec_id
+            rec_type = ET.SubElement(record_wrap, "lido:recordType")
+            rec_type_term = ET.SubElement(rec_type, "lido:term", {"xml:lang": "de"})
+            rec_type_term.text = "Einzelobjekt"
+            rec_source = ET.SubElement(record_wrap, "lido:recordSource")
+            legal_body_rec = ET.SubElement(rec_source, "lido:legalBodyName")
+            legal_body_app = ET.SubElement(legal_body_rec, "lido:appellationValue")
+            legal_body_app.text = archive_name
+            rec_rights = ET.SubElement(record_wrap, "lido:recordRights")
+            rec_rights_type = ET.SubElement(rec_rights, "lido:rightsType")
+            rec_rights_concept = ET.SubElement(rec_rights_type, "lido:conceptID", {"lido:type": "URI"})
+            rec_rights_concept.text = "https://creativecommons.org/publicdomain/zero/1.0/"
+            rec_rights_term = ET.SubElement(rec_rights_type, "lido:term")
+            rec_rights_term.text = "CC0 1.0 Universal (Metadaten)"
+            rec_info_set = ET.SubElement(record_wrap, "lido:recordInfoSet")
+            rec_info_date = ET.SubElement(rec_info_set, "lido:recordInfoDate")
+            rec_info_date.text = now_str
+
+            # Ressource / Master-Scan
             res_wrap = ET.SubElement(admin_meta, "lido:resourceWrap")
             res_set = ET.SubElement(res_wrap, "lido:resourceSet")
             res_rep = ET.SubElement(res_set, "lido:resourceRepresentation", {"lido:type": "Master-Digitalisat"})

@@ -35,6 +35,10 @@ class FixityService:
         }
         self._last_result: Optional[Dict[str, Any]] = None
         self._thread: Optional[threading.Thread] = None
+        self._scheduler_thread: Optional[threading.Thread] = None
+        self._scheduler_stop_event = threading.Event()
+        self._scheduler_interval_hours: int = getattr(settings, "FIXITY_AUTO_AUDIT_INTERVAL_HOURS", 24)
+        self._scheduler_enabled: bool = getattr(settings, "FIXITY_AUTO_AUDIT_ENABLED", True)
 
     @property
     def is_running(self) -> bool:
@@ -51,6 +55,12 @@ class FixityService:
                 "summary": summary,
                 "last_result": self._last_result,
                 "alert_active": summary.get("alert_active", False),
+                "scheduler": {
+                    "enabled": self._scheduler_enabled,
+                    "interval_hours": self._scheduler_interval_hours,
+                    "is_active": self._scheduler_thread is not None and self._scheduler_thread.is_alive(),
+                    "last_auto_audit": metadata_db.get_system_state("last_auto_fixity_audit"),
+                },
             }
 
     def get_corrupted_items(self) -> List[Dict[str, Any]]:
@@ -178,6 +188,72 @@ class FixityService:
                 m["file_name"] = Path(p).name
             items.append(m)
         return premis_service.generate_premis(items=items)
+
+    def start_heartbeat_scheduler(self, interval_hours: Optional[int] = None) -> None:
+        """
+        Startet den periodischen Hintergrund-Scheduler für automatische Fixity-Audits (Nestor / DIN 31644).
+        """
+        with self._lock:
+            if self._scheduler_thread is not None and self._scheduler_thread.is_alive():
+                logger.debug("Fixity-Heartbeat-Scheduler läuft bereits.")
+                return
+
+            if interval_hours is not None and interval_hours > 0:
+                self._scheduler_interval_hours = interval_hours
+
+            self._scheduler_enabled = True
+            self._scheduler_stop_event.clear()
+            self._scheduler_thread = threading.Thread(
+                target=self._scheduler_loop,
+                daemon=True,
+                name="FixityHeartbeatScheduler",
+            )
+            self._scheduler_thread.start()
+            logger.info(
+                "Fixity-Heartbeat-Scheduler gestartet (Intervall: %d Stunden).",
+                self._scheduler_interval_hours,
+            )
+
+    def stop_heartbeat_scheduler(self) -> None:
+        """Stoppt den periodischen Fixity-Scheduler sauber."""
+        with self._lock:
+            if not self._scheduler_thread or not self._scheduler_thread.is_alive():
+                return
+            self._scheduler_stop_event.set()
+
+        self._scheduler_thread.join(timeout=2.0)
+        logger.info("Fixity-Heartbeat-Scheduler beendet.")
+
+    def _scheduler_loop(self) -> None:
+        """Periodische Schleife des Hintergrund-Wächters."""
+        logger.info("Fixity-Scheduler-Loop aktiv.")
+        while not self._scheduler_stop_event.is_set():
+            try:
+                # Prüfen, wann der letzte Auto-Audit stattfand
+                last_audit_str = metadata_db.get_system_state("last_auto_fixity_audit")
+                should_run = False
+                if not last_audit_str:
+                    should_run = True
+                else:
+                    try:
+                        last_dt = datetime.fromisoformat(last_audit_str)
+                        elapsed_seconds = (datetime.now() - last_dt).total_seconds()
+                        if elapsed_seconds >= (self._scheduler_interval_hours * 3600):
+                            should_run = True
+                    except Exception:
+                        should_run = True
+
+                if should_run and not self.is_running:
+                    logger.info("Führe fälligen automatischen Fixity-Heartbeat-Audit aus...")
+                    self._run_verification_sync(folder_path=None, calculate_missing=True)
+                    metadata_db.set_system_state("last_auto_fixity_audit", datetime.now().isoformat())
+                    logger.info("Automatischer Fixity-Heartbeat-Audit abgeschlossen.")
+
+            except Exception as loop_err:
+                logger.error("Fehler im Fixity-Scheduler-Loop: %s", loop_err)
+
+            # Warteintervall (prüft jede Minute das Stop-Signal)
+            self._scheduler_stop_event.wait(timeout=60.0)
 
 
 fixity_service = FixityService()

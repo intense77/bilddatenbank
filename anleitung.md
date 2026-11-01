@@ -103,7 +103,7 @@ Für automatisierte Skripte oder Cron-Jobs steht das CLI-Tool `indexer.py` berei
 | Parameter | Beschreibung |
 | :--- | :--- |
 | `--source-dir /pfad`, `-s` | Pfad zum Ordner mit Bilddateien. Durchsucht automatisch alle Unterordner rekursiv. (Optional bei `--verify-fixity`). |
-| `--verify-fixity` | **PREMIS Fixity-Audit**: Prüft die kryptographische SHA-256 Checksumme aller archivierten Originaldateien auf Bit-Rot und Dateimanipulation (100 % offline, 0 MB GPU-Overhead). |
+| `--verify-fixity` | **PREMIS / Nestor Dual-Fixity-Audit**: Prüft kryptografische **SHA-256 und SHA-512** Prüfsummen aller archivierten Originaldateien auf Bit-Rot und Dateimanipulation (DIN 31644, 100 % offline, 0 MB GPU-Overhead). |
 | `--no-calculate-missing` | Berechnet bei der Fixity-Prüfung fehlende Hashes für Altbestände nicht automatisch nach. |
 | `--enable-faces` | Erzwingt die biometrische Gesichtserkennung (InsightFace/ArcFace) für diesen Lauf. |
 | `--skip-faces` | Deaktiviert die Gesichtserkennung explizit (spart ~1,5–2 GB Arbeitsspeicher). |
@@ -255,12 +255,21 @@ Klick auf ein beliebiges Bild öffnet die vergrößerte Detailansicht:
   * Handelt es sich um ein Vorder-/Rückseiten-Paar (z. B. `foto_01_r.jpg` und `foto_01_v.jpg` oder `_recto`/`_verso`, `_vorderseite`/`_rueckseite`, `_a`/`_b`), erkennt das System die Partnerdatei automatisch.
   * In der Menüleiste erscheint der Button **`🔁 Rückseite / Vorderseite`**. Durch Klick oder die Schnelltaste **`V`** bzw. **`U`** dreht sich das Bild in einer flüssigen 3D-Karten-Animation um 180° um.
   * In der Seitenleiste unter **📄 Rückseite & Notizen** können handschriftliche Vermerke, Stempelabdrücke und Transkriptionen eingegeben und gespeichert werden. Diese Notizen werden direkt mit dem Bild verknüpft und in der Volltextsuche indexiert.
-* **IIIF Image API 3.0 & Deep Zoom:**
+* **IIIF Image & Presentation API 3.0 (Deep Zoom & Externe Viewer):**
   * Der Button **`Deep Zoom`** schaltet auf den hochauflösenden, lokalen OpenSeadragon-Kachelbetrachter um.
   * Ermöglicht stufenloses Hineinzoomen bis auf die Pixelebene historischer Großformate und Glasplatten – völlig ohne RAM-Überlastung des Browsers.
-  * Bietet Werkzeuge für 1:1 Pixelansicht, 90°-Drehung und Gesamteinpassung.
-* **Verlustfreies Drehen (JPEG DCT):**
-  * Über die Tasten `↺ 90° links` / `↻ 90° rechts` (bzw. Taste `R`) lässt sich das Originalbild verlustfrei ohne Rekomprimierung in 90°-Schritten rotieren.
+  * **IIIF Presentation 3.0 Manifest:** Über `/api/iiif/{identifier}/manifest.json` steht ein vollwertiges Manifest nach W3C/IIIF-Spezifikation bereit. Bei Zweiblatt-Scans (Recto/Verso) werden automatisch 2 Canvases bereitgestellt – ideal für Mirador oder Universal Viewer.
+* **WORM-Schutz & Non-destruktive Drehungen:**
+  * Historische Archiv-Master sind über das WORM-Prinzip (`ARCHIVE_READ_ONLY_MASTERS = True`) vor jedem Überschreiben geschützt.
+  * Über die Tasten `↺ 90° links` / `↻ 90° rechts` (bzw. Taste `R`) rotierte Bilder werden non-destruktiv in der SQLite-Datenbank (`rotation_cw`) hinterlegt. Kacheln und Thumbnails werden im Cache bedarfsgerecht orientiert, während das Bildoriginal bitgenau erhalten bleibt.
+* **Schutzfristen, Sperrvermerke & Embargo (KDG § 29 / KAO):**
+  * Bilder und Gesichts-Cluster können mit Sperrvermerken und Embargodaten versehen werden (`POST /images/protection` bzw. `POST /faces/clusters/{id}/protection`).
+  * Für Lesesaal-Gäste (`viewer`) und über die öffentliche IIIF-API werden gesperrte oder noch unter Schutzfrist stehende Bestände mit **HTTP 403 Forbidden** blockiert.
+* **Biometrie-Löschung (Purge nach KDG § 23):**
+  * Über `POST /faces/clusters/{id}/purge-biometrics` können alle biometrischen Vektoren und Bounding-Boxes einer Person unwiderruflich gelöscht werden, während die historischen Bildmaster als denkmalpflegerisches Kulturgut erhalten bleiben.
+* **Revisionssicheres De-Accessioning & Audit-Export:**
+  * Vor endgültigen Löschungen erfasst das De-Accessioning-Protokoll unveränderlich Signatur, Titel, SHA-256, SHA-512 und den Rechtsgrund.
+  * Über `GET /system/audit-log/export` können Audit-Trails als JSON oder CSV für Datenschutzprüfungen heruntergeladen werden.
 * **Bildausschnitt-Suche (Crop-to-Search):**
   * Klicken Sie auf **„Ausschnitt suchen“** und ziehen Sie mit der Maus einen Rahmen um ein Motivdetail (z. B. ein Altaraufsatz, Wappen, liturgisches Gerät oder Inschrift).
   * Das Backend schneidet das Detail zu, berechnet das Embedding und findet alle Scans mit diesem oder ähnlichen Motiven.
@@ -277,8 +286,8 @@ Klick auf ein beliebiges Bild öffnet die vergrößerte Detailansicht:
 * **Normdaten-Anreicherung (GND & Iconclass) & Trägererkennung:**
   * **Thesaurus-Vorschläge:** Über die integrierte Offline-Normdatenbank schlägt das System passende GND-Begriffe (Personen, Sakralbauten, liturgische Gefäße, Paramente) und Iconclass-Notationen vor.
   * **Physikalische Trägeranalyse:** Erkennt automatisch historische Foto-Verfahren (Albuminabzüge im Sepiaton, Silbergelatine-SW-Abzüge, Cyanotypien / Eisenblaudrucke) und schätzt historische Formate (z. B. Carte de Visite).
-* **Langzeit-Bestandserhaltung & PREMIS 3.0 Export:**
-  * Über das Aktionsmenü kann ein standardkonformer **PREMIS 3.0 XML-Datensatz** nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit (SHA-256) und den Lebenszyklus des Digitalisats für übergeordnete Archive.
+* **Langzeit-Bestandserhaltung & PREMIS 3.0 Export (Dual-Fixity):**
+  * Über das Aktionsmenü kann ein standardkonformer **PREMIS 3.0 XML-Datensatz** nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit über **Dual-Checksummen (SHA-256 und SHA-512)** und den vollständigen Lebenszyklus des Digitalisats für übergeordnete Archive.
 * **Adobe XMP Sidecars:**
   * Über das Dropdown-Menü **„XMP“** lassen sich Dublin-Core-konforme `.xmp`-Metadaten-Dateien herunterladen oder direkt neben dem Original-Masterbild auf der Festplatte sichern.
 * **Navigation & Schließen:**
@@ -353,15 +362,16 @@ Um alle indizierten Merkmale, erkannten Gesichter, Klarnamen und Metadaten-Ergä
    ```
 3. Qdrant wieder starten: `docker compose start`
 
-### Bitstream Preservation & Fixity-Prüfung (PREMIS / OAIS)
+### Bitstream Preservation & Fixity-Prüfung (PREMIS / OAIS / DIN 31644)
 Zum Schutz vor unbemerktem Datenverlust durch Bit-Rot (schleichende Zersetzung magnetischer oder optischer Datenträger) oder versehentliche Dateimodifikationen:
-* Das System berechnet bei jedem Ingest automatisch eine kryptographische **SHA-256 Prüfsumme** und speichert diese manipulationsgeschützt in SQLite (`metadata.sha256`) und Qdrant.
-* **Regelmäßiges Unversehrtheits-Audit:** Führen Sie periodisch (z. B. monatlich per Cronjob) den Fixity-Prüfbefehl aus:
+* Das System berechnet bei jedem Ingest automatisch kryptografische **Dual-Prüfsummen (SHA-256 und SHA-512)** und speichert diese manipulationsgeschützt in SQLite (`metadata.sha256`, `metadata.sha512`) und Qdrant.
+* **Autonomer Fixity-Heartbeat-Scheduler:** Der FastAPI-Server startet beim Hochfahren automatisch einen ressourcenschonenden Hintergrundwächter (`FixityHeartbeatScheduler`), der die Bestände in periodischen Zyklen kontinuierlich auf Bit-Rot auditiert, ohne dass manuelle Cronjobs eingerichtet werden müssen.
+* **Regelmäßiges Unversehrtheits-Audit via CLI:** Sie können das Unversehrtheits-Audit jederzeit auch manuell über die Konsole ausführen:
   ```bash
   .venv/bin/python indexer.py --verify-fixity
   ```
 * Das Tool vergleicht die aktuellen Byte-Streams aller archivierten Master-Dateien mit den archivierten Hashes und gibt einen strukturierten Audit-Bericht aus:
-  * `Intakt`: Die Datei ist auf Bit-Ebene 100 % unverändert erhalten.
+  * `Intakt`: Die Datei ist auf Bit-Ebene anhand beider kryptografischer Hashes (SHA-256 + SHA-512) zu 100 % unverändert erhalten.
   * `Neu initialisiert`: Für Altbestände wurde die initiale Fixity-Baseline gesetzt.
   * `Beschädigt / Bit-Rot`: Alarm! Die Prüfsumme weicht ab (z. B. Hardwaredefekt oder Dateimanipulation).
   * `Fehlend`: Die Master-Datei existiert nicht mehr am gespeicherten Pfad (z. B. versehentlich verschoben oder Netzlaufwerk getrennt).

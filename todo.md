@@ -646,3 +646,28 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
     * Admin-Modus: Vollzugriff auf Ingest, Batch-Rollback, System-Prunes und Benutzerverwaltung.
   - [x] **5.2 Lokale Session-Authentifizierung:**
     * Einfache, lokale Benutzerverwaltung in SQLite ohne Cloud-Zwang, gesalzene PBKDF2-Passwörter, HttpOnly-Cookies, Bearer-Tokens und Basic-Auth-Support.
+
+---
+
+## 33. Archivfachliches Qualitätsaudit & Langzeit-Compliance (Implementiert Nov 2026)
+* **Ziel:** Einhaltung der internationalen Archiv- und Bibliotheksstandards (OAIS / ISO 14721, Nestor / DIN 31644, IIIF 3.0, LIDO 1.1, EAD3, PREMIS 3.0, KDG).
+* **Umgesetzte Maßnahmen:**
+  - [x] **Priorität 0: Normkonformität & Schutz physischer Master:**
+    * **LIDO 1.1 Validität:** Ergänzung des Pflichtelements `<lido:category>` mit CIDOC-CRM Concept `lido00099` (*Kulturgut / Physisches Objekt*) direkt nach `<lido:lidoRecID>` sowie vollständiger `<lido:recordWrap>` in `administrativeMetadata` (recordID, recordType="Einzelobjekt", recordSource, recordRights="CC0 1.0 Universal", recordInfoDate) – verhindert Abweisung beim Ingest der Deutschen Digitalen Bibliothek (DDB) und Europeana.
+    * **EAD3 Normierung:** Automatische ISO-8601 Datumsnormalisierung (`normal="YYYY-MM-DD"`) in EAD3 `<unitdate>` für maschinenlesbare Zeitstrahlrecherchen.
+    * **WORM-Masterschutz (`ARCHIVE_READ_ONLY_MASTERS = True`):** Physische Masterscans sind schreibgeschützt; Bilddrehungen erfolgen standardmäßig virtuell (`virtual=True`) ohne Bitstream-Modifikation. Physische Überschreibungsversuche werden mit `PermissionError` unterbunden.
+    * **Pillow DecompressionBomb Protection (`MAX_IMAGE_PIXELS = 400_000_000`):** Schutz vor DoS-Angriffen durch manipulierte oder extreme Rastergrafiken.
+  - [x] **Priorität 1: IIIF Presentation API 3.0 & Transaktions-Batching:**
+    * **IIIF Presentation 3.0 Manifeste (`GET /api/iiif/{identifier}/manifest.json`):** Standardkonforme Manifest-Bereitstellung mit nativer 2-Canvas-Sequenzierung für zusammengehörige Vorder- und Rückseiten (Recto/Verso). Anreicherung mit ISAD(G)-Metadaten in der Manifest-Sidebar für Mirador und Universal Viewer.
+    * **SQLite WAL Transaktions-Batching (`update_fixity_batch`):** Bündelt bis zu 50 Datensätze pro Transaktion zur Beseitigung von I/O-Flaschenhälsen bei Massenaudits (> 100.000 Scans).
+  - [x] **Priorität 2: Redundante Dual-Checksummen (DIN 31644 / Nestor) & Fixity-Scheduler:**
+    * **Duale Prüfsummen (SHA-256 + SHA-512):** `compute_file_checksums()` berechnet beide kryptographischen Hashes synchron in einem einzigen 64-KB-I/O-Streaming-Pass ohne doppelten Overhead.
+    * **PREMIS 3.0 Dual-Fixity:** Digitalisate werden im PREMIS-XML mit redundanten `<premis:fixity>`-Blöcken für SHA-256 und SHA-512 ausgewiesen.
+    * **Autonomer Fixity-Heartbeat-Scheduler (`FixityHeartbeatScheduler`):** Hintergrund-Daemon im FastAPI-Lebenszyklus (`lifespan`), der periodisch (`FIXITY_AUTO_AUDIT_INTERVAL_HOURS`) die Unversehrtheit des Bestands überwacht und persistent in `system_state` verwaltet.
+  - [x] **Priorität 3: KDG / DSGVO Schutzfristen, Sperrvermerke & Revisionssicheres Löschen:**
+    * **Personen-Sperrvermerke (§ 29 KDG):** Kuratoren können Schutzfristen für lebende Personen verhängen (`POST /api/faces/clusters/{id}/protection`). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`is_viewer_only`) automatisch ausgefiltert; Porträt-Crops liefern HTTP 403 Forbidden.
+    * **Biometrisches Löschbegehren (§ 23 KDG / Art. 21 DSGVO):** Endpunkt `POST /api/faces/clusters/{id}/purge-biometrics` löscht alle Face-Vektoren aus Qdrant unter Erhalt des Originalarchivguts und dokumentiert das Löschbegehren unveränderlich.
+    * **Dokumenten-Sperrfristen & IIIF-Schutz:** `POST /api/images/protection`; IIIF Image- und Manifest-Routen blockieren gesperrte Scans mit HTTP 403 Forbidden.
+    * **Revisionssicheres De-Accessioning-Protokoll (`record_deaccession_log`):** Sichert vor der physischen Löschung eines Dokuments die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.
+    * **Behördlicher Audit-Export (`GET /api/system/audit-log/export`):** Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.
+

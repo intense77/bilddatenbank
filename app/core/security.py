@@ -3,8 +3,14 @@ import re
 import json
 import logging
 from pathlib import Path
-from typing import Set, Union
-from fastapi import HTTPException
+try:
+    from fastapi import HTTPException
+except ImportError:
+    class HTTPException(Exception):  # type: ignore
+        def __init__(self, status_code: int = 500, detail: str = ""):
+            super().__init__(detail)
+            self.status_code = status_code
+            self.detail = detail
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)

@@ -35,7 +35,21 @@ async def lifespan(app: FastAPI):
             settings.QDRANT_HOST,
             settings.QDRANT_PORT,
         )
+    if getattr(settings, "FIXITY_AUTO_AUDIT_ENABLED", True):
+        try:
+            from app.services.fixity_service import fixity_service
+            fixity_service.start_heartbeat_scheduler(
+                getattr(settings, "FIXITY_AUTO_AUDIT_INTERVAL_HOURS", 24)
+            )
+        except Exception as e:
+            logger.warning("Fixity-Heartbeat-Scheduler konnte nicht gestartet werden: %s", e)
+
     yield
+    try:
+        from app.services.fixity_service import fixity_service
+        fixity_service.stop_heartbeat_scheduler()
+    except Exception:
+        pass
     logger.info("Fahre Anwendung herunter...")
 
 

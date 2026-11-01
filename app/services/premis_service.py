@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 from xml.dom import minidom
 
-from app.services.metadata_service import compute_file_sha256
+from app.services.metadata_service import compute_file_checksums, compute_file_sha256
 
 
 def _indent_xml(elem: ET.Element) -> str:
@@ -60,6 +60,7 @@ class PremisService:
             file_path_str = str(item.get("file_path", ""))
             file_name = item.get("file_name") or Path(file_path_str).name
             sha256_hash = item.get("sha256")
+            sha512_hash = item.get("sha512")
             fixity_status = item.get("fixity_status") or "OK"
             last_check = item.get("last_fixity_check") or datetime.now().isoformat()
             title = item.get("title") or file_name
@@ -69,8 +70,12 @@ class PremisService:
             if path_obj and path_obj.is_file():
                 try:
                     file_size = path_obj.stat().st_size
-                    if not sha256_hash:
-                        sha256_hash = compute_file_sha256(path_obj)
+                    if not sha256_hash or not sha512_hash:
+                        chk = compute_file_checksums(path_obj)
+                        if not sha256_hash:
+                            sha256_hash = chk.get("sha256")
+                        if not sha512_hash:
+                            sha512_hash = chk.get("sha512")
                 except Exception:
                     pass
 
@@ -93,15 +98,24 @@ class PremisService:
             comp_level = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}compositionLevel")
             comp_level.text = "0"
 
-            # Fixity
+            # Fixity (Nestor-Kriterien DIN 31644: Duale Prüfsummen SHA-256 + SHA-512)
             if sha256_hash:
-                fixity = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}fixity")
-                algo = ET.SubElement(fixity, f"{{{self.PREMIS_NS}}}messageDigestAlgorithm")
-                algo.text = "SHA-256"
-                digest = ET.SubElement(fixity, f"{{{self.PREMIS_NS}}}messageDigest")
-                digest.text = sha256_hash
-                originator = ET.SubElement(fixity, f"{{{self.PREMIS_NS}}}messageDigestOriginator")
-                originator.text = "Archiv-Fixity-Daemon"
+                fixity256 = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}fixity")
+                algo256 = ET.SubElement(fixity256, f"{{{self.PREMIS_NS}}}messageDigestAlgorithm")
+                algo256.text = "SHA-256"
+                digest256 = ET.SubElement(fixity256, f"{{{self.PREMIS_NS}}}messageDigest")
+                digest256.text = sha256_hash
+                orig256 = ET.SubElement(fixity256, f"{{{self.PREMIS_NS}}}messageDigestOriginator")
+                orig256.text = "Archiv-Fixity-Daemon"
+
+            if sha512_hash:
+                fixity512 = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}fixity")
+                algo512 = ET.SubElement(fixity512, f"{{{self.PREMIS_NS}}}messageDigestAlgorithm")
+                algo512.text = "SHA-512"
+                digest512 = ET.SubElement(fixity512, f"{{{self.PREMIS_NS}}}messageDigest")
+                digest512.text = sha512_hash
+                orig512 = ET.SubElement(fixity512, f"{{{self.PREMIS_NS}}}messageDigestOriginator")
+                orig512.text = "Archiv-Fixity-Daemon"
 
             if file_size > 0:
                 size_elem = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}size")
@@ -142,8 +156,8 @@ class PremisService:
 
             event_detail = ET.SubElement(event, f"{{{self.PREMIS_NS}}}eventDetailInformation")
             event_detail.text = (
-                f"Kryptographische SHA-256 Bitstream-Validierung für {file_name} "
-                f"(Integritätsprüfung gegen Bit-Rot nach ISO 14721 OAIS)"
+                f"Kryptographische Dual-Checksummen Bitstream-Validierung (SHA-256 & SHA-512) für {file_name} "
+                f"(Integritätsprüfung gegen Bit-Rot nach DIN 31644 / ISO 14721 OAIS)"
             )
 
             outcome_info = ET.SubElement(event, f"{{{self.PREMIS_NS}}}eventOutcomeInformation")

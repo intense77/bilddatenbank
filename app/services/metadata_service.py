@@ -3,30 +3,79 @@ import json
 import logging
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from PIL import Image, ExifTags, IptcImagePlugin
 
 logger = logging.getLogger(__name__)
+
+
+class DualChecksum(tuple):
+    """
+    Rückgabeobjekt für compute_file_checksums (DIN 31644 / Nestor).
+    Unterstützt sowohl 2-Tupel-Unpacking (sha256, sha512 = ...) als auch
+    Dictionary-Zugriff (chk['sha256'], chk.get('sha512')) und Attribute (.sha256).
+    """
+
+    def __new__(cls, sha256: Optional[str], sha512: Optional[str]):
+        return super().__new__(cls, (sha256, sha512))
+
+    @property
+    def sha256(self) -> Optional[str]:
+        return self[0]
+
+    @property
+    def sha512(self) -> Optional[str]:
+        return self[1]
+
+    def get(self, key: str, default: Any = None) -> Any:
+        if key == "sha256":
+            return self[0]
+        if key == "sha512":
+            return self[1]
+        return default
+
+    def __getitem__(self, item: Any) -> Any:
+        if item == "sha256":
+            return self[0]
+        if item == "sha512":
+            return self[1]
+        return super().__getitem__(item)
+
+    def __contains__(self, key: Any) -> bool:
+        return key in ("sha256", "sha512") or super().__contains__(key)
+
+
+def compute_file_checksums(
+    file_path: Union[str, Path], chunk_size: int = 65536
+) -> DualChecksum:
+    """
+    Berechnet redundante kryptographische SHA-256 und SHA-512 Prüfsummen (Dual-Fixity nach Nestor / DIN 31644)
+    in einem einzigen I/O-Streaming-Durchlauf (64 KB Chunks).
+    Gibt ein DualChecksum-Objekt (sha256, sha512) zurück.
+    """
+    try:
+        p = Path(file_path)
+        if not p.is_file():
+            return DualChecksum(None, None)
+        h256 = hashlib.sha256()
+        h512 = hashlib.sha512()
+        with open(p, "rb") as f:
+            while chunk := f.read(chunk_size):
+                h256.update(chunk)
+                h512.update(chunk)
+        return DualChecksum(h256.hexdigest(), h512.hexdigest())
+    except Exception as e:
+        logger.error("Fehler bei redundanter Fixity-Berechnung für %s: %s", file_path, e)
+        return DualChecksum(None, None)
 
 
 def compute_file_sha256(file_path: Union[str, Path], chunk_size: int = 65536) -> Optional[str]:
     """
     Berechnet die kryptographische SHA-256 Prüfsumme (PREMIS Fixity) einer Datei
     im speicherschonenden Streaming-Verfahren (64 KB Chunks).
-    Erkennt Bit-Rot, unvollständige Kopiervorgänge und stille Datenverfälschungen.
     """
-    try:
-        p = Path(file_path)
-        if not p.is_file():
-            return None
-        hasher = hashlib.sha256()
-        with open(p, "rb") as f:
-            while chunk := f.read(chunk_size):
-                hasher.update(chunk)
-        return hasher.hexdigest()
-    except Exception as e:
-        logger.error("Fehler bei SHA-256 Fixity-Berechnung für %s: %s", file_path, e)
-        return None
+    sha256, _ = compute_file_checksums(file_path, chunk_size=chunk_size)
+    return sha256
 
 
 def _sanitize_for_json(val: Any) -> Any:

@@ -4,11 +4,12 @@ import uuid
 import logging
 import subprocess
 from pathlib import Path
-from typing import Dict, Any, Union, Optional
+from typing import Dict, Any, Union, Optional, TYPE_CHECKING
 from PIL import Image, ImageOps
 
 from app.core.config import settings
-from app.services.indexing_service import IndexingService
+if TYPE_CHECKING:
+    from app.services.indexing_service import IndexingService
 from app.services.thumbnail_service import ThumbnailService, thumbnail_service
 
 logger = logging.getLogger(__name__)
@@ -127,6 +128,13 @@ class ImageRotationService:
             }
 
         # --- Physischer Pfad (virtual=False) ---
+        if getattr(settings, "ARCHIVE_READ_ONLY_MASTERS", True):
+            raise PermissionError(
+                "Archiv-Schreibschutz aktiv ('Never touch the master!'). "
+                "Physikalische Transformationen an archivierten Master-Dateien sind gesperrt. "
+                "Bitte verwenden Sie die virtuelle, verlustfreie Drehung (virtual=True)."
+            )
+
         # Schreibrechte prüfen
         if not os.access(path, os.W_OK):
             raise PermissionError(f"Keine Schreibberechtigung für die Datei: {path}")
@@ -173,6 +181,23 @@ class ImageRotationService:
 
             # Reindexierung in Qdrant (CLIP-Embedding + Gesichter)
             success, faces_count = self.indexing.reindex_single_image(path)
+
+            # Audit-Log für physische Transformation nach OAIS/PREMIS protokollieren
+            try:
+                from app.services.metadata_db import metadata_db
+                metadata_db.add_audit_log(
+                    action="PHYSICAL_IMAGE_TRANSFORMATION",
+                    target_type="IMAGE",
+                    target_id=str(path),
+                    details={
+                        "angle": norm_angle,
+                        "rotation_method": method_used,
+                        "note": "Physische Master-Modifikation durchgeführt",
+                    },
+                    operator="local_archivist",
+                )
+            except Exception as log_err:
+                logger.warning("Konnte Audit-Log für physische Drehung nicht schreiben: %s", log_err)
 
             # Warmup: Neues Thumbnail sofort vorbereiten
             try:

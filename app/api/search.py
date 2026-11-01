@@ -119,6 +119,25 @@ class ClusterResponse(BaseModel):
     face_count: int
     preview_image: Optional[str] = Field(None, description="Base64 Data-URL des Gesichts-Crops")
     faces: List[ClusterFaceItem] = []
+    is_blocked: bool = Field(default=False, description="Sperrvermerk aktiv (KDG § 29 / Schutzfrist)")
+    embargo_until: Optional[str] = Field(default=None, description="Ablaufdatum der archivischen Schutzfrist (ISO-Format)")
+    protection_reason: Optional[str] = Field(default=None, description="Rechtsgrundlage / Notiz zum Sperrvermerk")
+    privacy_status: Optional[str] = Field(default="PUBLIC", description="Datenschutz-Status: PUBLIC, RESTRICTED, BLOCKED")
+
+
+class PersonProtectionRequest(BaseModel):
+    is_blocked: bool = Field(..., description="Sperrvermerk aktivieren (True) oder aufheben (False)")
+    embargo_until: Optional[str] = Field(None, description="Schutzfrist bis (ISO-Datum YYYY-MM-DD)")
+    protection_reason: Optional[str] = Field(None, description="Rechtliche Begründung (z.B. KDG § 29 Schutzfrist lebende Person)")
+    privacy_status: Optional[str] = Field("BLOCKED", description="Datenschutz-Status: PUBLIC, RESTRICTED, BLOCKED")
+
+
+class ItemProtectionRequest(BaseModel):
+    path: str = Field(..., description="Dateipfad des Archivdokuments")
+    is_blocked: bool = Field(..., description="Sperrung aktivieren (True) oder aufheben (False)")
+    embargo_until: Optional[str] = Field(None, description="Schutzfrist bis (ISO-Datum YYYY-MM-DD)")
+    protection_reason: Optional[str] = Field(None, description="Rechtliche Begründung")
+    access_status: Optional[str] = Field("RESTRICTED", description="Zugriffs-Status: PUBLIC, RESTRICTED, INTERNAL")
 
 
 class ClusteringRunResponse(BaseModel):
@@ -1009,13 +1028,26 @@ def get_clusters(
         return []
     clusters = clustering_service.get_clusters(include_preview=include_preview, include_faces=include_faces)
     if is_viewer_only(current_user):
-        # KDG § 11: Lesesaal-Gäste sehen nur namentlich erschlossene/kuratierte Personen-Cluster
-        def _get_name(c):
+        # KDG § 11 & § 29: Lesesaal-Gäste sehen nur namentlich erschlossene/kuratierte Personen-Cluster
+        # und keine Personen mit aktivem Sperrvermerk oder laufender Schutzfrist
+        now_iso = datetime.now().isoformat()
+        def _is_accessible(c):
             if isinstance(c, dict):
-                return c.get("label") or c.get("name")
-            return getattr(c, "label", None) or getattr(c, "name", None)
+                is_bl = c.get("is_blocked")
+                embargo = c.get("embargo_until")
+                name = c.get("label") or c.get("name")
+            else:
+                is_bl = getattr(c, "is_blocked", False)
+                embargo = getattr(c, "embargo_until", None)
+                name = getattr(c, "label", None) or getattr(c, "name", None)
 
-        clusters = [c for c in clusters if _get_name(c) and not str(_get_name(c)).startswith("Person #")]
+            if is_bl:
+                return False
+            if embargo and str(embargo) > now_iso:
+                return False
+            return bool(name and not str(name).startswith("Person #"))
+
+        clusters = [c for c in clusters if _is_accessible(c)]
     return clusters
 
 
@@ -1023,6 +1055,7 @@ def get_clusters(
 def get_cluster_preview(
     cluster_id: str,
     clustering_service: ClusteringService = Depends(get_clustering_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert das gecropte Vorschaubild (JPEG) des Personen-Clusters mit Caching-Headern.
@@ -1030,11 +1063,17 @@ def get_cluster_preview(
     """
     if not settings.ENABLE_FACE_RECOGNITION:
         raise HTTPException(status_code=403, detail="Biometrische Gesichtserkennung ist deaktiviert.")
-    
+
+    if is_viewer_only(current_user) and metadata_db.is_cluster_blocked(cluster_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Für diese Person besteht ein archivischer Schutzvermerk (KDG § 29 / Schutzfrist).",
+        )
+
     image_bytes = clustering_service.get_cluster_preview_bytes(cluster_id)
     if not image_bytes:
         raise HTTPException(status_code=404, detail=f"Kein Vorschaubild für Cluster '{cluster_id}' gefunden.")
-    
+
     if image_bytes.startswith(b"<svg") or b"<svg" in image_bytes[:30]:
         media_type = "image/svg+xml"
         cache_header = "no-cache, no-store, must-revalidate"
@@ -1058,6 +1097,7 @@ def get_cluster_preview(
 def get_cluster_details(
     cluster_id: str,
     clustering_service: ClusteringService = Depends(get_clustering_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert die Detailinformationen inklusive aller zugeordneten Gesichter und Bildpfade
@@ -1065,7 +1105,13 @@ def get_cluster_details(
     """
     if not settings.ENABLE_FACE_RECOGNITION:
         raise HTTPException(status_code=403, detail="Biometrische Gesichtserkennung ist deaktiviert.")
-    
+
+    if is_viewer_only(current_user) and metadata_db.is_cluster_blocked(cluster_id):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Für diese Person besteht ein archivischer Schutzvermerk (KDG § 29 / Schutzfrist).",
+        )
+
     cluster = clustering_service.get_cluster_details(cluster_id)
     if not cluster:
         raise HTTPException(status_code=404, detail=f"Cluster '{cluster_id}' nicht gefunden.")
@@ -1235,6 +1281,97 @@ def update_cluster_notes(
     from app.services.metadata_db import metadata_db
     res = metadata_db.upsert_cluster(cluster_id=cluster_id, notes=request.notes)
     return {"status": "success", "cluster": res}
+
+
+@router.post("/faces/clusters/{cluster_id}/protection")
+def update_cluster_protection(
+    cluster_id: str,
+    request: PersonProtectionRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Setzt oder modifiziert einen archivischen KDG-Sperrvermerk für ein Personen-Cluster (§ 29 KDG / Schutzfristen lebender Personen).
+    """
+    from app.services.metadata_db import metadata_db
+    res = metadata_db.set_cluster_protection(
+        cluster_id=cluster_id,
+        is_blocked=request.is_blocked,
+        embargo_until=request.embargo_until,
+        protection_reason=request.protection_reason,
+        privacy_status=request.privacy_status,
+        operator=curator.username if curator else "local_curator",
+    )
+    return {"status": "success", "protection": res}
+
+
+@router.post("/faces/clusters/{cluster_id}/purge-biometrics")
+def purge_cluster_biometrics(
+    cluster_id: str,
+    reason: str = Query(default="Widerspruch gegen biometrische Verarbeitung (KDG § 23 / DSGVO Art. 21)", description="Rechtliche Begründung"),
+    qdrant: QdrantService = Depends(get_qdrant_service),
+    admin: Optional[User] = Depends(require_admin),
+):
+    """
+    Löscht alle biometrischen Gesichtsvektoren einer Person aus Qdrant (KDG § 23 Widerspruch),
+    während die historischen Archivbilder im Bestand erhalten bleiben.
+    Protokolliert das Löschbegehren revisionssicher im KDG-Audit-Log.
+    """
+    from app.services.metadata_db import metadata_db
+    cl = metadata_db.get_cluster(cluster_id) or {}
+    c_norm = f"cluster_{cluster_id}" if not str(cluster_id).startswith("cluster_") else str(cluster_id)
+    filter_selector = rest_models.Filter(
+        must=[
+            rest_models.FieldCondition(
+                key="cluster_id",
+                match=rest_models.MatchValue(value=c_norm),
+            )
+        ]
+    )
+
+    try:
+        points, _ = qdrant.client.scroll(
+            collection_name=settings.COLLECTION_FACES,
+            scroll_filter=filter_selector,
+            limit=5000,
+            with_payload=False,
+            with_vectors=False,
+        )
+        face_ids = [str(p.id) for p in points]
+        if face_ids:
+            qdrant.client.delete(
+                collection_name=settings.COLLECTION_FACES,
+                points_selector=rest_models.PointIdsList(points=face_ids),
+            )
+    except Exception as q_err:
+        logger.warning("Fehler beim Löschen der Face-Vektoren aus Qdrant für Cluster %s: %s", cluster_id, q_err)
+        face_ids = []
+
+    metadata_db.upsert_cluster(
+        cluster_id=cluster_id,
+        face_count=0,
+        is_blocked=True,
+        protection_reason=reason,
+        privacy_status="BLOCKED",
+    )
+
+    metadata_db.record_deaccession_log(
+        target_type="CLUSTER",
+        target_id=cluster_id,
+        reason=reason,
+        operator=admin.username if admin else "local_admin",
+        extra_details={
+            "purged_face_vectors": len(face_ids),
+            "cluster_label": cl.get("name"),
+            "action": "PURGE_BIOMETRICS_KDG_23",
+        },
+    )
+
+    return {
+        "status": "success",
+        "cluster_id": cluster_id,
+        "purged_vectors_count": len(face_ids),
+        "reason": reason,
+    }
 
 
 @router.post("/faces/clusters/merge")
@@ -2014,11 +2151,13 @@ def get_variant_clusters(
 def delete_image_record(
     path: Optional[str] = Query(None, description="Dateipfad des aus dem Index zu entfernenden Bildes"),
     image_id: Optional[str] = Query(None, description="Qdrant Point-ID des Bildes"),
+    reason: Optional[str] = Query(default="KDG § 19 / DSGVO Art. 17 Recht auf Vergessenwerden", description="Rechtliche Begründung"),
     qdrant: QdrantService = Depends(get_qdrant_service),
     admin: Optional[User] = Depends(require_admin),
 ):
     """
     Löscht ein Bild und alle assoziierten Gesichtsvektoren aus Qdrant (Recht auf Vergessenwerden, Art. 17 DSGVO).
+    Sichert vor der Löschung einen revisionssicheren OAIS/KDG-Deaccessioning-Snapshot im Audit-Log.
     """
     if not path and not image_id:
         raise HTTPException(status_code=400, detail="Entweder 'path' oder 'image_id' muss angegeben werden.")
@@ -2030,33 +2169,56 @@ def delete_image_record(
     if path:
         target_paths.append(str(Path(path).resolve()))
 
+    # Revisionssicheres De-Accessioning-Protokoll VOR dem physischen Löschen schreiben
+    for p in target_paths:
+        metadata_db.record_deaccession_log(
+            target_type="IMAGE",
+            target_id=p,
+            reason=reason or "KDG § 19 / DSGVO Art. 17 Recht auf Vergessenwerden",
+            operator=admin.username if admin else "local_archivist",
+        )
+
+    for tid in target_ids:
+        metadata_db.add_audit_log(
+            action="DEACCESS_RECORD",
+            target_type="IMAGE_ID",
+            target_id=tid,
+            details={"image_id": tid, "reason": reason, "law": "KDG § 19 / DSGVO Art. 17"},
+            operator=admin.username if admin else "local_archivist",
+        )
+
     qdrant.delete_images(target_ids)
     qdrant.delete_faces_by_parent_images(target_ids, file_paths=target_paths)
 
-    # SQLite-Metadaten bereinigen & Audit-Log schreiben
+    # SQLite-Metadaten bereinigen
     for p in target_paths:
         metadata_db.delete_metadata(p)
-        metadata_db.add_audit_log(
-            action="DELETE_RECORD",
-            target_type="IMAGE",
-            target_id=p,
-            details={"path": p, "law": "KDG § 19 / DSGVO Art. 17"},
-            operator=admin.username if admin else "local_archivist",
-        )
-    for tid in target_ids:
-        metadata_db.add_audit_log(
-            action="DELETE_RECORD",
-            target_type="IMAGE_ID",
-            target_id=tid,
-            details={"image_id": tid, "law": "KDG § 19 / DSGVO Art. 17"},
-            operator=admin.username if admin else "local_archivist",
-        )
 
     return {
         "status": "success",
         "deleted_image_ids": target_ids,
         "deleted_paths": target_paths,
+        "reason": reason,
     }
+
+
+@router.post("/images/protection")
+def update_item_protection(
+    request: ItemProtectionRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Setzt oder modifiziert eine archivische Schutzfrist / Sperrvermerk für ein Bilddokument (§ 29 KDG).
+    """
+    res = metadata_db.set_item_protection(
+        file_path=request.path,
+        is_blocked=request.is_blocked,
+        embargo_until=request.embargo_until,
+        protection_reason=request.protection_reason,
+        access_status=request.access_status,
+        operator=curator.username if curator else "local_curator",
+    )
+    return {"status": "success", "protection": res}
 
 
 @router.get("/system/audit-log")
@@ -2071,6 +2233,46 @@ def get_audit_log(
     Namensänderungen und Löschungen (§§ 18, 19 KDG).
     """
     return metadata_db.get_audit_logs(limit=limit, target_type=target_type, target_id=target_id)
+
+
+@router.get("/system/audit-log/export")
+def export_audit_log(
+    export_format: str = Query("json", alias="format", description="Export-Format: json oder csv"),
+    limit: int = Query(default=1000, ge=1, le=10000),
+    target_type: Optional[str] = Query(None),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Exportiert das KDG/DSGVO-Audit-Log für behördliche Datenschutzprüfungen (JSON / CSV).
+    """
+    import csv
+    import io
+    import json
+
+    logs = metadata_db.get_audit_logs(limit=limit, target_type=target_type)
+
+    if export_format.lower() == "csv":
+        output = io.StringIO()
+        fieldnames = ["id", "timestamp", "action", "target_type", "target_id", "operator", "details"]
+        writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        for log in logs:
+            row = dict(log)
+            if isinstance(row.get("details"), (dict, list)):
+                row["details"] = json.dumps(row["details"], ensure_ascii=False)
+            writer.writerow(row)
+
+        return Response(
+            content=output.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=kdg_audit_log_export.csv"},
+        )
+    else:
+        return Response(
+            content=json.dumps(logs, indent=2, ensure_ascii=False),
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=kdg_audit_log_export.json"},
+        )
 
 
 class PdfExportItem(BaseModel):

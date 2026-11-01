@@ -7,7 +7,26 @@ from typing import List, Optional
 from PIL import Image
 
 from app.core.config import settings
-from app.services.clip_service import load_image_rgb
+try:
+    from app.services.clip_service import load_image_rgb
+except ImportError:
+    from PIL import ImageOps
+
+    def load_image_rgb(image_input):
+        if isinstance(image_input, Image.Image):
+            img = image_input
+        else:
+            img = Image.open(image_input)
+        img = ImageOps.exif_transpose(img)
+        img.load()
+        if img.mode != "RGB":
+            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                alpha_img = img.convert("RGBA")
+                background = Image.new("RGB", alpha_img.size, (255, 255, 255))
+                background.paste(alpha_img, mask=alpha_img.split()[3])
+                return background
+            return img.convert("RGB")
+        return img
 
 logger = logging.getLogger(__name__)
 

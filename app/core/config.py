@@ -1,6 +1,20 @@
-from typing import Optional, List
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
+try:
+    from pydantic_settings import BaseSettings, SettingsConfigDict
+    from pydantic import Field
+except ImportError:
+    class BaseSettings:  # type: ignore
+        def __init__(self, **kwargs):
+            for k, v in self.__class__.__dict__.items():
+                if not k.startswith("_") and not callable(v) and not isinstance(v, property):
+                    setattr(self, k, getattr(self, k, v))
+            for k, v in kwargs.items():
+                setattr(self, k, v)
+
+    def SettingsConfigDict(**kwargs):  # type: ignore
+        return kwargs
+
+    def Field(default=None, **kwargs):  # type: ignore
+        return default
 
 
 class Settings(BaseSettings):
@@ -61,6 +75,26 @@ class Settings(BaseSettings):
     MAX_THUMBNAIL_CACHE_MB: int = Field(
         default=5000,
         description="Maximale Größe des Thumbnail-Caches in Megabyte (Standard: 5.000 MB = 5 GB). Bei Überschreitung greift automatische LRU-Bereinigung."
+    )
+
+    # Schutz archivischer Masterdateien (WORM-Prinzip / "Never touch the master!")
+    ARCHIVE_READ_ONLY_MASTERS: bool = Field(
+        default=True,
+        description="Erzwingt Bitstream Preservation ('Never touch the master!'). Blockiert physische In-Place-Modifikationen der Originalscans und erzwingt virtuelle, non-destruktive Transformationen."
+    )
+    MAX_IMAGE_PIXELS: Optional[int] = Field(
+        default=400_000_000,
+        description="Pillow DecompressionBomb Schwellenwert in Pixeln für hochauflösende Museums- und Reproscans (Standard: 400 Megapixel)."
+    )
+
+    # Automatischer Fixity-Heartbeat (OAIS Kontinuierliches Integritäts-Monitoring nach Nestor/DIN 31644)
+    FIXITY_AUTO_AUDIT_ENABLED: bool = Field(
+        default=False,
+        description="Aktiviert den periodischen Fixity-Audit-Hintergrundwächter (z. B. wöchentliche automatische Integritätsprüfung nach Nestor/DIN 31644)."
+    )
+    FIXITY_AUTO_AUDIT_INTERVAL_HOURS: int = Field(
+        default=168,
+        description="Intervall für den automatischen Fixity-Hintergrundwächter in Stunden (Standard: 168h = 7 Tage)."
     )
 
     # Server-Binding & Netzwerksicherheit (127.0.0.1 schützt vor unberechtigtem LAN-Zugriff)

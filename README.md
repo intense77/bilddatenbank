@@ -23,11 +23,20 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * Offline-Normdatenbank der **Gemeinsamen Normdatei (GND)** und hierarchische **Iconclass-Klassifikation** für christliche Ikonographie.
   * Zero-Shot-Tagging mit OpenCLIP und physikalische Trägererkennung (Albuminabzug/Sepia, Silbergelatine/SW, Cyanotypie, Carte de Visite).
 * **Standardisierte AIS- & Portalschnittstellen (EAD3 & LIDO 1.1):**
-  * Standardkonformer **EAD3-XML-Export** nach ISAD(G) für das *Archivportal-D*, das *Bundesarchiv* und kommunale/kirchliche Archivsysteme (ACTApro, ScopeArchiv, Augias).
-  * **LIDO 1.1 XML-Export** zur direkten Einlieferung von Kulturgütern an die *Deutsche Digitale Bibliothek (DDB)* und die europäische Plattform *Europeana*.
-* **Bestandserhaltung & Bitrot-Monitoring (OAIS / PREMIS 3.0):**
-  * Kontinuierlicher Hintergrund-Daemon (`FixityService`) zur Erkennung schleichender Datenkorruption auf Massenspeichern (Bitrot) mittels SHA-256 Prüfsummen.
-  * Revisionssicheres Audit-Logging und standardkonformer **PREMIS 3.0 XML-Export** (ISO 14721).
+  * Standardkonformer **EAD3-XML-Export** nach ISAD(G) inklusive ISO-8601 Datumsnormalisierung (`normal="YYYY-MM-DD"`) in `<unitdate>` für das *Archivportal-D*, das *Bundesarchiv* und kommunale/kirchliche Archivsysteme (ACTApro, ScopeArchiv, Augias).
+  * **LIDO 1.1 XML-Export** zur direkten Einlieferung von Kulturgütern an die *Deutsche Digitale Bibliothek (DDB)* und die europäische Plattform *Europeana* – mit validem `<lido:category>` (CIDOC-CRM Concept `lido00099`) und vollständigem `<lido:recordWrap>`.
+* **Bestandserhaltung, Duale Prüfsummen & Bitrot-Monitoring (Nestor / DIN 31644 & PREMIS 3.0):**
+  * **Redundante Dual-Checksummen (SHA-256 + SHA-512):** Automatische Berechnung beider kryptographischer Hashes in einem einzigen 64-KB-I/O-Streaming-Pass ohne doppelten Festplatten-Overhead.
+  * **Autonomer Fixity-Heartbeat-Scheduler:** Periodischer Hintergrund-Wächter (`FixityHeartbeatScheduler`) im FastAPI-Lifespan zur kontinuierlichen Integritätsüberprüfung großer Bestände mit performantem SQLite-Transaktions-Batching (50er-Chunks).
+  * **Revisionssicheres Audit-Logging & PREMIS 3.0 Export (ISO 14721 OAIS):** Standardkonformer XML-Export mit redundanten `<premis:fixity>`-Blöcken für SHA-256 und SHA-512.
+* **WORM-Schutz für Master-Scans & DecompressionBomb-Sicherheit:**
+  * **WORM-Richtlinie (`ARCHIVE_READ_ONLY_MASTERS = True`):** Physische Masterscans sind gegen Überschreiben gesperrt; Drehungen und Bildoptimierungen erfolgen rein virtuell ohne Bitstream-Modifikation.
+  * **DecompressionBomb-Schutz:** Begrenzung auf maximal 400 Megapixel (`MAX_IMAGE_PIXELS = 400_000_000`) schützt den Server vor Denial-of-Service-Angriffen.
+* **KDG § 29 / DSGVO Schutzfristen & Revisionssicheres De-Accessioning:**
+  * **Personen- & Bild-Sperrvermerke:** Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) automatisch ausgefiltert; biometrische Porträts und IIIF-Zugriffe liefern HTTP 403 Forbidden.
+  * **Biometrisches Löschbegehren (§ 23 KDG / Art. 21 DSGVO):** Endpunkt `POST /faces/clusters/{id}/purge-biometrics` entfernt alle Gesichtsvektoren aus Qdrant unter Erhalt des Originalarchivguts und protokolliert das Begehren.
+  * **Revisionssicheres De-Accessioning-Protokoll:** Sichert vor jeder physischen Löschung unveränderlich die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.
+  * **Behördlicher Audit-Export (`GET /system/audit-log/export`):** Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.
 * **Personen-Kuratierung & Hybride Freitextsuche:**
   * Automatisches DBSCAN-Personen-Clustering mit Klarnamenzuweisung (*„Bischof Ulrich“*).
   * Integrierte Kuratierungs-Werkzeuge: **Cluster-Merge** zum Zusammenführen getrennter Bestände und **Cluster-Split / Ausschluss** (*„Nicht diese Person“*) zum Entfernen falsch zugeordneter Porträts.
@@ -36,9 +45,9 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * Automatische Paar-Erkennung zusammengehöriger Vorder- und Rückseiten (`_r`/`_v`, `_recto`/`_verso`, `_vorderseite`/`_rueckseite`, `_front`/`_back`, `_a`/`_b`, `_01`/`_02`).
   * Das Vorderseiten-Foto ist das visuelle Hauptobjekt; handschriftliche Notizen, Fotografenstempel und Datierungen der Rückseite werden als Primär-Metadaten verknüpft und in der Volltextsuche indexiert.
   * Interaktiver 3D-Karten-Flip im Bild-Modal (Button `🔁 Rückseite` bzw. Taste `V` / `U`) zum nahtlosen Wenden zwischen Bildmotiv und Belegträger.
-* **IIIF Image API 3.0 & Deep Zoom:**
-  * Standardkonformer lokaler IIIF 3.0 Kacheldienst (`/iiif/{id}/...` und `/api/iiif/{id}/...`) mit SSD-Tile-Cache in `.cache/iiif_tiles/`.
-  * Flüssiges Hineinzoomen bis auf feinste Details (historische Glasplatten, Handschriften, Paramente) via lokalem OpenSeadragon-Viewer (100 % offline, datenschutzkonform).
+* **IIIF Image & Presentation API 3.0 mit Recto/Verso Sequenzen:**
+  * Standardkonformer lokaler IIIF 3.0 Kacheldienst (`/api/iiif/{id}/...`) mit SSD-Tile-Cache in `.cache/iiif_tiles/`.
+  * **IIIF Presentation 3.0 Manifeste (`GET /api/iiif/{id}/manifest.json`):** Automatische 2-Canvas-Sequenzierung für zusammengehörige Vorder- und Rückseiten (Recto/Verso) mit integrierten ISAD(G)-Metadaten in der Manifest-Sidebar für Mirador, Universal Viewer und OpenSeadragon (100 % offline, KDG-schutzfristengeschützt).
 * **Non-destruktive Bildoptimierung & Verlustfreies Drehen:**
   * Werkbank für non-destruktive Parameter (Helligkeit, Kontrast, Gamma, Schärfe, Negativ-Invertierung) mit interaktivem Vorher/Nachher Split-Slider.
   * Verlustfreie 90°-Drehung historischer JPEGs (JPEG DCT ohne Neukompression).

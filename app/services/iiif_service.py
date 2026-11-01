@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import unquote
 from PIL import Image, ImageOps
-from fastapi import HTTPException
+try:
+    from fastapi import HTTPException
+except ImportError:
+    class HTTPException(Exception):  # type: ignore
+        def __init__(self, status_code: int = 500, detail: str = ""):
+            super().__init__(detail)
+            self.status_code = status_code
+            self.detail = detail
 
 from app.core.config import settings
 from app.core.security import validate_safe_image_path
@@ -79,6 +86,8 @@ class IIIFService:
                 return validate_safe_image_path(alt_path)
             except Exception:
                 raise HTTPException(status_code=404, detail=f"IIIF-Bild '{identifier}' nicht gefunden.")
+
+    decode_identifier = resolve_identifier
 
     def get_image_info(self, identifier: str, base_url: str) -> Dict[str, Any]:
         """
@@ -362,6 +371,165 @@ class IIIFService:
         if q == "bitonal":
             return img.convert("1")
         return img
+
+    def _build_canvas(
+        self,
+        base_url: str,
+        manifest_id: str,
+        canvas_id_suffix: str,
+        canvas_label: str,
+        item_identifier: str,
+        img_path: Path,
+    ) -> Dict[str, Any]:
+        """Erzeugt einen konformen IIIF Presentation API 3.0 Canvas mit verknüpftem ImageService3."""
+        with Image.open(img_path) as img:
+            w, h = img.size
+            exif = img.getexif()
+            if exif:
+                orientation = exif.get(0x0112)
+                if orientation in [5, 6, 7, 8]:
+                    w, h = h, w
+
+        image_service_url = f"{base_url.rstrip('/')}/api/iiif/{item_identifier}"
+        canvas_id = f"{manifest_id}/canvas/{canvas_id_suffix}"
+        annotation_page_id = f"{canvas_id}/annotation-page"
+        annotation_id = f"{canvas_id}/annotation/image"
+
+        return {
+            "id": canvas_id,
+            "type": "Canvas",
+            "label": {"de": [canvas_label]},
+            "height": h,
+            "width": w,
+            "items": [
+                {
+                    "id": annotation_page_id,
+                    "type": "AnnotationPage",
+                    "items": [
+                        {
+                            "id": annotation_id,
+                            "type": "Annotation",
+                            "motivation": "painting",
+                            "body": {
+                                "id": f"{image_service_url}/full/max/0/default.jpg",
+                                "type": "Image",
+                                "format": "image/jpeg",
+                                "height": h,
+                                "width": w,
+                                "service": [
+                                    {
+                                        "id": image_service_url,
+                                        "type": "ImageService3",
+                                        "profile": "level2",
+                                    }
+                                ],
+                            },
+                            "target": canvas_id,
+                        }
+                    ],
+                }
+            ],
+        }
+
+    def get_manifest(self, identifier: str, base_url: str) -> Dict[str, Any]:
+        """
+        Erzeugt ein standardkonformes IIIF Presentation API 3.0 Manifest.
+        Bündelt bei Zweiblatt-Beständen (Recto / Verso) automatisch Vorder-
+        und Rückseite als sequenzierte Canvases für Mirador, Universal Viewer & OpenSeadragon.
+        """
+        from app.services.metadata_db import metadata_db
+
+        file_path = self.resolve_identifier(identifier)
+        clean_path_str = str(file_path.resolve())
+        meta = metadata_db.get_metadata(clean_path_str) or {}
+
+        title = meta.get("title") or meta.get("file_name") or file_path.name
+        signature = meta.get("signature")
+        date_val = meta.get("date")
+        creator = meta.get("creator")
+        description = meta.get("description")
+        companion_path_str = meta.get("companion_path")
+        sheet_role = (meta.get("sheet_role") or "").lower()
+
+        manifest_id = f"{base_url.rstrip('/')}/api/iiif/{identifier}/manifest.json"
+
+        # Strukturierte Metadaten für Viewer-Sidebar
+        metadata_entries = []
+        if signature:
+            metadata_entries.append({"label": {"de": ["Archivsignatur"]}, "value": {"de": [str(signature)]}})
+        if title:
+            metadata_entries.append({"label": {"de": ["Titel / Bezeichnung"]}, "value": {"de": [str(title)]}})
+        if date_val:
+            metadata_entries.append({"label": {"de": ["Datierung"]}, "value": {"de": [str(date_val)]}})
+        if creator:
+            metadata_entries.append({"label": {"de": ["Fotograf / Urheber"]}, "value": {"de": [str(creator)]}})
+        if description:
+            metadata_entries.append({"label": {"de": ["Beschreibung"]}, "value": {"de": [str(description)]}})
+        if meta.get("persons"):
+            p_list = meta["persons"] if isinstance(meta["persons"], list) else [meta["persons"]]
+            metadata_entries.append({"label": {"de": ["Dargestellte Personen"]}, "value": {"de": [", ".join(p_list)]}})
+        if meta.get("verso_notes"):
+            metadata_entries.append({"label": {"de": ["Rückseiten-Notiz (Transkription)"]}, "value": {"de": [str(meta["verso_notes"])]}})
+        if meta.get("ocr_text"):
+            metadata_entries.append({"label": {"de": ["Volltext (OCR)"]}, "value": {"de": [str(meta["ocr_text"])]}})
+
+        canvases = []
+
+        # Prüfen, ob eine Begleitseite (Recto/Verso) existiert
+        companion_file: Optional[Path] = None
+        if companion_path_str:
+            comp_candidate = Path(companion_path_str)
+            if comp_candidate.is_file():
+                companion_file = comp_candidate.resolve()
+
+        if companion_file:
+            comp_identifier = self.encode_identifier(companion_file)
+            if sheet_role == "verso":
+                # Primärbild ist Verso -> Companion ist Recto (Canvas 1: Recto, Canvas 2: Verso)
+                canvases.append(
+                    self._build_canvas(
+                        base_url, manifest_id, "p1", "Vorderseite (Recto)", comp_identifier, companion_file
+                    )
+                )
+                canvases.append(
+                    self._build_canvas(
+                        base_url, manifest_id, "p2", "Rückseite (Verso)", identifier, file_path
+                    )
+                )
+            else:
+                # Primärbild ist Recto -> Companion ist Verso (Canvas 1: Recto, Canvas 2: Verso)
+                canvases.append(
+                    self._build_canvas(
+                        base_url, manifest_id, "p1", "Vorderseite (Recto)", identifier, file_path
+                    )
+                )
+                canvases.append(
+                    self._build_canvas(
+                        base_url, manifest_id, "p2", "Rückseite (Verso)", comp_identifier, companion_file
+                    )
+                )
+        else:
+            # Einzelseitiges Dokument
+            canvases.append(
+                self._build_canvas(
+                    base_url, manifest_id, "p1", "Digitalisat", identifier, file_path
+                )
+            )
+
+        manifest = {
+            "@context": "http://iiif.io/api/presentation/3/context.json",
+            "id": manifest_id,
+            "type": "Manifest",
+            "label": {"de": [title]},
+            "metadata": metadata_entries,
+            "rights": "https://creativecommons.org/publicdomain/mark/1.0/",
+            "behavior": ["individuals"],
+            "items": canvases,
+        }
+        if description:
+            manifest["summary"] = {"de": [str(description)]}
+
+        return manifest
 
 
 # Globale Instanz des IIIF-Services

@@ -35,10 +35,10 @@ Das **Lokale Bildarchiv-Suchsystem** löst dieses Problem durch eine **100 % lok
    Automatische Verknüpfung von Vorder- und Rückseiten historischer Fotografien. Handschriftliche Notizen (Kurrent, Sütterlin), Stempel und Inventarnummern auf der Rückseite werden per integrierter Offline-OCR/HTR (Tesseract 5, Sauvola-Binarisierung, Fraktur- und Latein-Modelle) entziffert und volltextlich mit dem Bildmotiv synchronisiert.
 3. **Optionale Personen- & Gesichtskuratierung (ArcFace & DBSCAN):**  
    Automatische Erkennung und Gruppierung von Porträts zur Wiedererkennung historischer Persönlichkeiten (z. B. Bischöfe, Domkapitulare, Ordensgründer, Baumeister). Die Biometriefunktion ist **standardmäßig deaktiviert** und durch strenge Berechtigungsstufen geschützt.
-4. **Standardisierte Portalschnittstellen (EAD3, LIDO 1.1, IIIF 3.0):**  
-   Verlustfreier XML-Export für nationale Kulturportale (Archivportal-D, Deutsche Digitale Bibliothek, Europeana) und lokaler IIIF-3.0-Kacheldienst für hochauflösenden Deep Zoom ohne Fremdserver.
-5. **Bestandserhaltung & Bitrot-Monitoring (OAIS / PREMIS 3.0):**  
-   Kontinuierlicher Hintergrundwächter zur Erkennung schleichender Datenkorruption (Bitrot) auf Archivspeichern mittels kryptografischer SHA-256 Prüfsummen und revisionssicherem Audit-Trail.
+4. **Standardisierte Portalschnittstellen (EAD3, LIDO 1.1, IIIF Presentation 3.0):**  
+   Verlustfreier XML-Export für nationale Kulturportale (Archivportal-D, Deutsche Digitale Bibliothek, Europeana) und lokaler IIIF-3.0-Dienst mit dynamischen Presentation 3.0 Manifesten (inkl. 2-Canvas Recto/Verso Sequenzierung) für extern angebundene Viewer (Mirador, Universal Viewer).
+5. **Bestandserhaltung & Bitrot-Monitoring (OAIS / PREMIS 3.0 / DIN 31644):**  
+   Kontinuierlicher autonomer Hintergrund-Fixity-Scheduler zur Erkennung schleichender Datenkorruption (Bitrot) auf Archivspeichern mittels kryptografischer **Dual-Prüfsummen (SHA-256 + SHA-512)** und revisionssicherem Audit-Trail. Master-Dateien sind über WORM-Schutz (`ARCHIVE_READ_ONLY_MASTERS = True`) vor jedem Überschreiben geschützt.
 
 ---
 
@@ -117,11 +117,13 @@ Um zu verhindern, dass Angreifer über manipulierte API-Anfragen Systemdateien d
 * Strikter Abgleich gegen eine Whitelist erlaubter Archivverzeichnisse (`ALLOWED_IMAGE_DIRS`).
 * Versuche, aus dem Verzeichnisbaum auszubrechen (`../`), werden mit HTTP 403 Forbidden abgewiesen und im Log als Sicherheitswarnung protokolliert.
 
-### C.3 Schreibschutz für historische Masterdateien (Bitstream Preservation)
-Das System arbeitet nach dem archivischen Grundsatz der **unveränderlichen Primärdaten**:
-* Die Master-Scans werden vom System **ausschließlich lesend** geöffnet.
-* Sämtliche Bildverarbeitungen (Kontrastanpassungen, 90°-Drehungen, Bildausschnitte) erfolgen **non-destruktiv**: Es werden flüchtige Cache-Dateien erzeugt (`.cache/thumbnails/`) oder Transformationsparameter in der SQLite-Datenbank hinterlegt.
-* Die Originaldateien auf dem Archivspeicher bleiben bit-genau im Originalzustand erhalten.
+### C.3 Schreibschutz für historische Masterdateien & WORM-Prinzip (Bitstream Preservation)
+Das System arbeitet strikt nach dem archivischen Grundsatz der **unveränderlichen Primärdaten (Write-Once-Read-Many / WORM)**:
+* Die Master-Scans werden vom System **ausschließlich lesend** geöffnet. Die Konfigurationsoption `ARCHIVE_READ_ONLY_MASTERS = True` unterbindet jegliches Überschreiben oder In-Place-Modifizieren historischer Digitalisate im Produktivbetrieb.
+* Sämtliche Bildverarbeitungen (Kontrastanpassungen, 90°-Drehungen, Bildausschnitte) erfolgen **vollständig non-destruktiv**:
+  * Drehungen werden als verlustfreie Metadaten-Transformationen (`rotation_cw` in SQLite) hinterlegt und rein virtuell zur Anzeigezeit auf Kacheln und Thumbnails angewendet.
+  * Es werden flüchtige Cache-Dateien erzeugt (`.cache/thumbnails/`, `.cache/iiif_tiles/`) oder Transformationen im Web-Canvas berechnet.
+* Die Originaldateien auf dem Archivspeicher bleiben bit-genau und forensisch unberührt erhalten (Verhinderung jeglicher Rekomprimierungsverluste bei JPEG/TIFF).
 
 ### C.4 DoS-Schutz & Decompression-Bomb-Prävention
 Historische Scans im TIFF- oder Großformat weisen oft unkomprimierte Dimensionen von mehreren hundert Megapixeln auf.
@@ -143,12 +145,16 @@ Gesichts-Embeddings (512-dimensionale Zahlenvektoren) ermöglichen unter bestimm
 1. **Kirchliches Archivprivileg (§ 29 KDG / Art. 89 DSGVO):**  
    Gemäß § 29 Abs. 1 KDG ist die Verarbeitung besonderer Kategorien personenbezogener Daten (einschließlich biometrischer Daten) **auch ohne Einwilligung der betroffenen Personen zulässig**, wenn dies für den kirchlichen Archivauftrag, für wissenschaftliche oder historische Forschungszwecke erforderlich ist.
 2. **Verstorbene Personen:**  
-   Das KDG und die DSGVO gelten ausdrücklich nur für lebende Personen (Erwägungsgrund 27 DSGVO). Bei historischen Beständen (bis ca. Mitte des 20. Jahrhunderts) sind die abgebildeten Personen verstorben. Hier greifen ausschließlich die Schutzfristen der jeweiligen Diözesanarchivordnung (KAO / Kirchliche Archivordnung).
+   Das KDG und die DSGVO gelten ausdrücklich nur für lebende Personen (Erwägungsgrund 27 DSGVO). Bei historischen Beständen (bis ca. Mitte des 20. Jahrhunderts) sind die abgebildeten Personen verstorben. Hier greifen vorrangig die Schutzfristen der jeweiligen Diözesanarchivordnung (KAO / Kirchliche Archivordnung).
 3. **Schutz lebender Personen durch selektive Aktivierung (Privacy by Design):**  
    * Das System startet standardmäßig mit `ENABLE_FACE_RECOGNITION=false`.
    * Bei der Indexierung jüngerer Bestände (z. B. Pfarrfeste, Schulklassen ab 1980) kann die Gesichtserkennung gezielt via `--skip-faces` ausgeschlossen werden.
    * Gesichter werden niemals automatisch öffentlich benannt; Klarnamen bedürfen der manuellen Kuratierung durch Fachpersonal.
    * **Lesesaal-Isolation:** Benutzer mit der Rolle `viewer` (externe Forscher im Lesesaal) haben keinen Zugriff auf unbestätigte Gesichtscluster oder biometrische Koordinaten (§ 11 KDG).
+4. **Schutzfristen- & Embargo-Management (§ 29 Abs. 2 KDG / KAO):**
+   * Metadaten- und Bildsätze sowie Personencluster können mit **Sperrvermerken und zeitlichen Embargo-Fristen** versehen werden (`is_blocked`, `embargo_until`, `protection_reason`, `access_status`).
+   * Bei aktivem Embargo verweigert das System Lesesaal-Gästen (`viewer`) und der externen IIIF Presentation 3.0 API den Zugriff strikt per **HTTP 403 Forbidden**.
+   * Kuratoren und Administratoren behalten zur archivischen Erschließung Zugriff mit transparenter Kennzeichnung des Schutzstatus.
 
 ### D.3 Wahrung der Betroffenenrechte (§§ 17–25 KDG / Art. 15–21 DSGVO)
 Sollten auf Fotografien lebende Personen identifizierbar sein, stellt das System alle gesetzlich vorgeschriebenen Werkzeuge bereit:
@@ -157,9 +163,11 @@ Sollten auf Fotografien lebende Personen identifizierbar sein, stellt das System
 | :--- | :--- | :--- |
 | **Auskunftsrecht** | § 17 KDG / Art. 15 DSGVO | Direkte Volltext- und Filtersuche nach dem Namen; Ausgabe aller verknüpften Bildstellen und Metadaten. |
 | **Recht auf Berichtigung** | § 18 KDG / Art. 16 DSGVO | Manuelle Cluster-Korrektur (*„Nicht diese Person“*), Umbenennung oder Cluster-Merge über das Web-Frontend. |
-| **Recht auf Löschung** | § 19 KDG / Art. 17 DSGVO | **Punktgenaues Löschen:** API-Endpunkt `DELETE /images/record?path=...` entfernt Bild- und Gesichtsvektoren sofort und unwiderruflich aus Qdrant. |
+| **Recht auf Löschung / Biometrie-Purge** | § 19 KDG / § 23 KDG / Art. 17 DSGVO | **Punktgenauer Biometrie-Purge:** `POST /faces/clusters/{id}/purge-biometrics` tilgt Gesichtsvektoren und Bounding-Boxes einer Person rückstandslos, während das historische Bildmaster als Kulturgut unangetastet bleibt.<br>**Vollständige Datensatzlöschung:** `DELETE /images/record` entfernt alle Vektor- und Datenbankeinträge. |
+| **De-Accessioning-Protokoll** | § 19 KDG / OAIS | Vor jeder endgültigen Löschung protokolliert das System unveränderlich Signatur, Titel, SHA-256, SHA-512 und den Rechtsgrund im revisionssicheren `audit_deaccession_log`. |
 | **Automatisches Bereinigen** | § 19 KDG (Pruning) | Wird ein Bild aus dem Quellverzeichnis gelöscht, entfernt `indexer.py --prune` oder `POST /api/system/prune` alle verwaisten Datenbankeinträge. |
-| **Einschränkung / Sperrung** | § 20 KDG / Art. 18 DSGVO | Ausschluss bestimmter Faszikel oder Ordner von der Suchindexierung. |
+| **Einschränkung / Schutzfristen** | § 20 KDG / § 29 KDG / Art. 18 DSGVO | Setzen von Sperrvermerken (`POST /images/protection` und `POST /faces/clusters/{id}/protection`) mit Embargodatum und Rechtsgrund. |
+| **Rechenschaft & Audit-Export** | § 19 KDG / § 43 KDG | Vollständiger Revisions-Export aller Zugriffsprotokolle und Schutzänderungen via `GET /system/audit-log/export?format=json|csv`. |
 
 ---
 
@@ -175,8 +183,9 @@ Gemäß § 27 KDG und Art. 32 DSGVO wurden folgende Sicherheitsmaßnahmen verbin
 
 ### E.2 Integrität (Art. 32 Abs. 1 lit. b DSGVO / § 27 KDG)
 * **Weitergabekontrolle:** Keine Datenübertragung ins Internet, keine Cloud-Anbindung, strikte Sandbox-Pfadvalidierung.
-* **Eingabekontrolle:** Audit-Logging in SQLite (`audit_logs`) für sicherheitsrelevante Aktionen (Löschungen, Benutzeränderungen, Fixity-Vorfälle).
-* **Fixity & Bitrot-Prävention:** Automatisierter Hintergrund-Daemon (`FixityService`) zur Überprüfung der SHA-256 Hashes historischer Masterdateien nach ISO 14721 (OAIS). Revisionssicherer PREMIS-3.0-Export.
+* **Eingabekontrolle:** Revisionssicheres Audit-Logging in SQLite (`audit_logs`) für alle administrativen Eingriffe (Schutzfristen, Biometrie-Purges, Löschungen, Fixity-Fehler). Exportierbar als JSON/CSV.
+* **Dual-Fixity & Bitrot-Prävention (DIN 31644 / Nestor):** Parallele Berechnung von **SHA-256** und **SHA-512** Prüfsummen beim Ingest. Autonomer Fixity-Heartbeat-Hintergrundwächter (`FixityHeartbeatScheduler`) prüft kontinuierlich auf Bit-Rot. Standardkonformer **PREMIS 3.0 XML-Export** mit dualen Fixity-Signaturen.
+* **WORM-Schutz (Master Preservation):** `ARCHIVE_READ_ONLY_MASTERS = True` verhindert physikalisches Überschreiben von Original-Digitalisaten.
 
 ### E.3 Verfügbarkeit & Belastbarkeit (Art. 32 Abs. 1 lit. b DSGVO / § 27 KDG)
 * **Verfügbarkeitskontrolle:** Lokale Docker-Container und SQLite-WAL-Dateien können über die reguläre Archiv-Backup-Strategie (File-Backup / Snapshot) gesichert werden.
@@ -192,13 +201,13 @@ Gemäß § 27 KDG und Art. 32 DSGVO wurden folgende Sicherheitsmaßnahmen verbin
 | Prüfbereich | Geprüftes Kriterium | Status | Bemerkung |
 | :--- | :--- | :---: | :--- |
 | **Netzwerk & Cloud** | Keine ausgehenden Verbindungen ins Internet? | `[ X ] Erfüllt` | 100 % lokal, alle Assets (CSS/JS) gebündelt, keine Telemetrie. |
-| **Schutz der Bestände** | Master-Dateien vor Überschreiben/Löschen geschützt? | `[ X ] Erfüllt` | Rein lesender Zugriff auf Bildmaster; non-destruktiver Cache. |
+| **Schutz der Bestände** | Master-Dateien vor Überschreiben/Löschen geschützt? | `[ X ] Erfüllt` | WORM-Schutz (`ARCHIVE_READ_ONLY_MASTERS`), non-destruktiver Cache/Drehungen. |
 | **IT-Sicherheit** | Schutz vor Path Traversal (`../`) und Injection? | `[ X ] Erfüllt` | Getestet in Testsuite (`test_security_audit.py`). |
 | **Authentifizierung** | Sichere Passwörter & Session-Handling? | `[ X ] Erfüllt` | PBKDF2-SHA256 (600k Runden), HttpOnly-Cookies, RBAC. |
-| **Datenschutz (KDG)** | Rechtsgrundlage für Archiv-Erschließung vorhanden? | `[ X ] Erfüllt` | § 29 KDG (Archivprivileg) & KAO Schutzfristen. |
-| **Biometrie-Schutz** | Standardmäßig deaktiviert / Lesesaal geschützt? | `[ X ] Erfüllt` | `ENABLE_FACE_RECOGNITION=false` default; Lesesaal isoliert. |
-| **Betroffenenrechte** | Lösch- und Korrekturfunktionen vorhanden? | `[ X ] Erfüllt` | `DELETE /images/record` und Pruning-CLI vollständig implementiert. |
-| **Bestandserhaltung** | Integritätsprüfung nach OAIS vorhanden? | `[ X ] Erfüllt` | Fixity-Daemon (SHA-256) & PREMIS 3.0 Export. |
+| **Datenschutz (KDG)** | Rechtsgrundlage & Schutzfristen (§ 29 KDG)? | `[ X ] Erfüllt` | Kirchliches Archivprivileg, Embargo- & Sperrvermerke mit 403-Sperre. |
+| **Biometrie-Schutz** | Standardmäßig deaktiviert / Lesesaal geschützt? | `[ X ] Erfüllt` | `ENABLE_FACE_RECOGNITION=false` default; Lesesaal isoliert; Biometrie-Purge (§ 23 KDG). |
+| **Betroffenenrechte** | Lösch-, Sperr- und Korrekturfunktionen vorhanden? | `[ X ] Erfüllt` | Purge-Biometrics, Schutzfristen, De-Accessioning-Log & Audit-Export. |
+| **Bestandserhaltung** | Integritätsprüfung nach OAIS & DIN 31644? | `[ X ] Erfüllt` | Dual-Fixity (SHA-256 + SHA-512), Fixity-Scheduler & PREMIS 3.0 Export. |
 
 ---
 

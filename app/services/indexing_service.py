@@ -130,9 +130,11 @@ class IndexingService:
             width, height = pil_img.size
 
         from app.services.variant_service import compute_image_hashes
-        from app.services.metadata_service import compute_file_sha256
+        from app.services.metadata_service import compute_file_checksums
         hashes = compute_image_hashes(pil_img)
-        sha256_hash = compute_file_sha256(abs_path)
+        checksums = compute_file_checksums(abs_path)
+        sha256_hash = checksums.get("sha256")
+        sha512_hash = checksums.get("sha512")
 
         return {
             "file_path": file_path,
@@ -146,6 +148,7 @@ class IndexingService:
             "meta": meta,
             "hashes": hashes,
             "sha256": sha256_hash,
+            "sha512": sha512_hash,
         }
 
     def process_prepared_image(
@@ -243,6 +246,7 @@ class IndexingService:
                 "ocr_text": ocr_text or "",
                 "import_id": import_id,
                 "sha256": prepared.get("sha256"),
+                "sha512": prepared.get("sha512"),
                 "fixity_status": "OK",
                 "last_fixity_check": now_iso,
             },
@@ -303,6 +307,7 @@ class IndexingService:
                 creator=meta.get("creator"),
                 description=meta.get("description"),
                 sha256=prepared.get("sha256"),
+                sha512=prepared.get("sha512"),
                 import_id=import_id,
                 last_fixity_check=now_iso,
                 fixity_status="OK",

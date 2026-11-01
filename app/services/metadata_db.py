@@ -64,9 +64,14 @@ class MetadataDatabase:
                     "persons TEXT",
                     "keywords TEXT",
                     "sha256 TEXT",
+                    "sha512 TEXT",
                     "last_fixity_check TIMESTAMP",
                     "fixity_status TEXT",
                     "ocr_text TEXT",
+                    "is_blocked INTEGER DEFAULT 0",
+                    "embargo_until TEXT",
+                    "protection_reason TEXT",
+                    "access_status TEXT DEFAULT 'PUBLIC'",
                 ]:
                     try:
                         conn.execute(f"ALTER TABLE metadata ADD COLUMN {col};")
@@ -80,14 +85,25 @@ class MetadataDatabase:
                         face_count INTEGER DEFAULT 0,
                         preview_image TEXT,
                         notes TEXT,
+                        is_blocked INTEGER DEFAULT 0,
+                        embargo_until TEXT,
+                        protection_reason TEXT,
+                        privacy_status TEXT DEFAULT 'PUBLIC',
                         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
                 """)
-                # Migration: Falls face_count noch fehlt
-                try:
-                    conn.execute("ALTER TABLE clusters ADD COLUMN face_count INTEGER DEFAULT 0;")
-                except Exception:
-                    pass
+                # Migration: Falls Spalten in clusters noch fehlen
+                for col in [
+                    "face_count INTEGER DEFAULT 0",
+                    "is_blocked INTEGER DEFAULT 0",
+                    "embargo_until TEXT",
+                    "protection_reason TEXT",
+                    "privacy_status TEXT DEFAULT 'PUBLIC'",
+                ]:
+                    try:
+                        conn.execute(f"ALTER TABLE clusters ADD COLUMN {col};")
+                    except Exception:
+                        pass
 
                 # Tabelle für archivische Import-Chargen & Akzessionsjournal (Provenienz & Rollback)
                 conn.execute("""
@@ -112,10 +128,13 @@ class MetadataDatabase:
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_companion ON metadata(companion_path);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_import_id ON metadata(import_id);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_sha256 ON metadata(sha256);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_sha512 ON metadata(sha512);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_fixity_status ON metadata(fixity_status);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_ocr_text ON metadata(ocr_text);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_metadata_is_blocked ON metadata(is_blocked);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_clusters_name ON clusters(name);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_clusters_face_count ON clusters(face_count DESC);")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_clusters_is_blocked ON clusters(is_blocked);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_import_batches_started ON import_batches(started_at DESC);")
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_import_batches_status ON import_batches(status);")
 
@@ -305,15 +324,21 @@ class MetadataDatabase:
         persons: Optional[Union[List[str], str]] = None,
         keywords: Optional[Union[List[str], str]] = None,
         sha256: Optional[str] = None,
+        sha512: Optional[str] = None,
         import_id: Optional[str] = None,
         last_fixity_check: Optional[str] = None,
         fixity_status: Optional[str] = None,
+        is_blocked: Optional[bool] = None,
+        embargo_until: Optional[str] = None,
+        protection_reason: Optional[str] = None,
+        access_status: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Erstellt oder aktualisiert den Metadatensatz eines Archivbildes inklusive PREMIS Fixity-Prüfsumme."""
+        """Erstellt oder aktualisiert den Metadatensatz eines Archivbildes inklusive PREMIS Dual-Fixity und KDG-Schutzfristen."""
         import json
         now = datetime.now().isoformat()
         clean_path = str(file_path)
         clean_name = file_name or Path(clean_path).name
+        blocked_int = (1 if is_blocked else 0) if is_blocked is not None else None
 
         persons_str = None
         if persons is not None:
@@ -334,9 +359,10 @@ class MetadataDatabase:
                 conn.execute("""
                     INSERT INTO metadata (
                         file_path, file_name, signature, title, date, creator, description,
-                        persons, keywords, sha256, import_id, last_fixity_check, fixity_status, updated_at
+                        persons, keywords, sha256, sha512, import_id, last_fixity_check, fixity_status,
+                        is_blocked, embargo_until, protection_reason, access_status, updated_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), ?, ?, COALESCE(?, 'PUBLIC'), ?)
                     ON CONFLICT(file_path) DO UPDATE SET
                         file_name = excluded.file_name,
                         signature = COALESCE(excluded.signature, metadata.signature),
@@ -347,13 +373,20 @@ class MetadataDatabase:
                         persons = COALESCE(excluded.persons, metadata.persons),
                         keywords = COALESCE(excluded.keywords, metadata.keywords),
                         sha256 = COALESCE(excluded.sha256, metadata.sha256),
+                        sha512 = COALESCE(excluded.sha512, metadata.sha512),
                         import_id = COALESCE(excluded.import_id, metadata.import_id),
                         last_fixity_check = COALESCE(excluded.last_fixity_check, metadata.last_fixity_check),
                         fixity_status = COALESCE(excluded.fixity_status, metadata.fixity_status),
+                        is_blocked = CASE WHEN ? IS NOT NULL THEN ? ELSE metadata.is_blocked END,
+                        embargo_until = COALESCE(excluded.embargo_until, metadata.embargo_until),
+                        protection_reason = COALESCE(excluded.protection_reason, metadata.protection_reason),
+                        access_status = COALESCE(excluded.access_status, metadata.access_status),
                         updated_at = excluded.updated_at
                 """, (
                     clean_path, clean_name, signature, title, date, creator, description,
-                    persons_str, keywords_str, sha256, import_id, last_fixity_check, fixity_status, now
+                    persons_str, keywords_str, sha256, sha512, import_id, last_fixity_check, fixity_status,
+                    blocked_int, embargo_until, protection_reason, access_status, now,
+                    blocked_int, blocked_int
                 ))
                 conn.commit()
 
@@ -368,9 +401,14 @@ class MetadataDatabase:
                 "persons": persons,
                 "keywords": keywords,
                 "sha256": sha256,
+                "sha512": sha512,
                 "import_id": import_id,
                 "last_fixity_check": last_fixity_check,
                 "fixity_status": fixity_status,
+                "is_blocked": is_blocked if is_blocked is not None else False,
+                "embargo_until": embargo_until,
+                "protection_reason": protection_reason,
+                "access_status": access_status or "PUBLIC",
                 "updated_at": now,
             }
         except Exception as e:
@@ -494,21 +532,38 @@ class MetadataDatabase:
         preview_image: Optional[str] = None,
         notes: Optional[str] = None,
         face_count: Optional[int] = None,
+        is_blocked: Optional[bool] = None,
+        embargo_until: Optional[str] = None,
+        protection_reason: Optional[str] = None,
+        privacy_status: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Erstellt oder aktualisiert Cluster-Informationen."""
+        """Erstellt oder aktualisiert Cluster-Informationen inklusive KDG-Schutzfristen."""
         now = datetime.now().isoformat()
+        blocked_int = (1 if is_blocked else 0) if is_blocked is not None else None
         try:
             with self._get_connection() as conn:
                 conn.execute("""
-                    INSERT INTO clusters (id, name, preview_image, notes, face_count, updated_at)
-                    VALUES (?, ?, ?, ?, COALESCE(?, 0), ?)
+                    INSERT INTO clusters (
+                        id, name, preview_image, notes, face_count,
+                        is_blocked, embargo_until, protection_reason, privacy_status, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, COALESCE(?, 0), COALESCE(?, 0), ?, ?, COALESCE(?, 'PUBLIC'), ?)
                     ON CONFLICT(id) DO UPDATE SET
                         name = COALESCE(excluded.name, clusters.name),
                         preview_image = COALESCE(excluded.preview_image, clusters.preview_image),
                         notes = COALESCE(excluded.notes, clusters.notes),
                         face_count = CASE WHEN ? IS NOT NULL THEN ? ELSE clusters.face_count END,
+                        is_blocked = CASE WHEN ? IS NOT NULL THEN ? ELSE clusters.is_blocked END,
+                        embargo_until = COALESCE(excluded.embargo_until, clusters.embargo_until),
+                        protection_reason = COALESCE(excluded.protection_reason, clusters.protection_reason),
+                        privacy_status = COALESCE(excluded.privacy_status, clusters.privacy_status),
                         updated_at = excluded.updated_at
-                """, (str(cluster_id), name, preview_image, notes, face_count, now, face_count, face_count))
+                """, (
+                    str(cluster_id), name, preview_image, notes, face_count,
+                    blocked_int, embargo_until, protection_reason, privacy_status, now,
+                    face_count, face_count,
+                    blocked_int, blocked_int
+                ))
                 conn.commit()
 
             return {
@@ -517,11 +572,211 @@ class MetadataDatabase:
                 "preview_image": preview_image,
                 "notes": notes,
                 "face_count": face_count,
+                "is_blocked": is_blocked if is_blocked is not None else False,
+                "embargo_until": embargo_until,
+                "protection_reason": protection_reason,
+                "privacy_status": privacy_status or "PUBLIC",
                 "updated_at": now,
             }
         except Exception as e:
             logger.error("Fehler beim Speichern des Clusters in SQLite: %s", e)
             raise e
+
+    def set_cluster_protection(
+        self,
+        cluster_id: str,
+        is_blocked: bool,
+        embargo_until: Optional[str] = None,
+        protection_reason: Optional[str] = None,
+        privacy_status: Optional[str] = None,
+        operator: str = "local_curator",
+    ) -> Dict[str, Any]:
+        """
+        Setzt oder entfernt einen KDG/DSGVO-Sperrvermerk für ein Personen-Cluster (§ 29 KDG / Art. 21 DSGVO).
+        Protokolliert das Ereignis revisionssicher im Audit-Log.
+        """
+        now = datetime.now().isoformat()
+        status_val = privacy_status or ("BLOCKED" if is_blocked else "PUBLIC")
+        blocked_int = 1 if is_blocked else 0
+
+        with self._get_connection() as conn:
+            conn.execute("""
+                INSERT INTO clusters (id, is_blocked, embargo_until, protection_reason, privacy_status, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    is_blocked = excluded.is_blocked,
+                    embargo_until = excluded.embargo_until,
+                    protection_reason = excluded.protection_reason,
+                    privacy_status = excluded.privacy_status,
+                    updated_at = excluded.updated_at
+            """, (str(cluster_id), blocked_int, embargo_until, protection_reason, status_val, now))
+            conn.commit()
+
+        self.add_audit_log(
+            action="SET_PERSON_PROTECTION" if is_blocked else "REMOVE_PERSON_PROTECTION",
+            target_type="CLUSTER",
+            target_id=str(cluster_id),
+            details={
+                "is_blocked": is_blocked,
+                "embargo_until": embargo_until,
+                "protection_reason": protection_reason,
+                "privacy_status": status_val,
+                "law": "KDG § 29 (Schutzfristen lebender Personen) / DSGVO Art. 21",
+            },
+            operator=operator,
+        )
+
+        return {
+            "cluster_id": str(cluster_id),
+            "is_blocked": is_blocked,
+            "embargo_until": embargo_until,
+            "protection_reason": protection_reason,
+            "privacy_status": status_val,
+            "updated_at": now,
+        }
+
+    def is_cluster_blocked(self, cluster_id: str) -> bool:
+        """
+        Prüft, ob für eine Person eine aktive KDG-Sperre oder laufende Schutzfrist vorliegt.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.execute(
+                    "SELECT is_blocked, embargo_until FROM clusters WHERE id = ?",
+                    (str(cluster_id),)
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return False
+                if row["is_blocked"]:
+                    return True
+                embargo = row["embargo_until"]
+                if embargo and str(embargo) > datetime.now().isoformat():
+                    return True
+        except Exception as e:
+            logger.error("Fehler bei Sperrprüfung für Cluster %s: %s", cluster_id, e)
+        return False
+
+    def set_item_protection(
+        self,
+        file_path: str,
+        is_blocked: bool,
+        embargo_until: Optional[str] = None,
+        protection_reason: Optional[str] = None,
+        access_status: Optional[str] = None,
+        operator: str = "local_curator",
+    ) -> Dict[str, Any]:
+        """
+        Setzt oder entfernt einen Sperrvermerk auf Dokumentenebene (Archivschutzfrist / KDG).
+        """
+        now = datetime.now().isoformat()
+        status_val = access_status or ("RESTRICTED" if is_blocked else "PUBLIC")
+        blocked_int = 1 if is_blocked else 0
+        clean_path = str(file_path)
+
+        with self._get_connection() as conn:
+            conn.execute("""
+                INSERT INTO metadata (file_path, file_name, is_blocked, embargo_until, protection_reason, access_status, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(file_path) DO UPDATE SET
+                    is_blocked = excluded.is_blocked,
+                    embargo_until = excluded.embargo_until,
+                    protection_reason = excluded.protection_reason,
+                    access_status = excluded.access_status,
+                    updated_at = excluded.updated_at
+            """, (clean_path, Path(clean_path).name, blocked_int, embargo_until, protection_reason, status_val, now))
+            conn.commit()
+
+        self.add_audit_log(
+            action="SET_ITEM_PROTECTION" if is_blocked else "REMOVE_ITEM_PROTECTION",
+            target_type="IMAGE",
+            target_id=clean_path,
+            details={
+                "is_blocked": is_blocked,
+                "embargo_until": embargo_until,
+                "protection_reason": protection_reason,
+                "access_status": status_val,
+                "law": "KDG / Archivrechtliche Schutzfrist",
+            },
+            operator=operator,
+        )
+
+        return {
+            "file_path": clean_path,
+            "is_blocked": is_blocked,
+            "embargo_until": embargo_until,
+            "protection_reason": protection_reason,
+            "access_status": status_val,
+            "updated_at": now,
+        }
+
+    def is_item_blocked(self, file_path: str) -> bool:
+        """
+        Prüft, ob für ein Bilddokument eine archivische Sperrung oder Schutzfrist aktiv ist.
+        """
+        try:
+            with self._get_connection() as conn:
+                cursor = conn.execute(
+                    "SELECT is_blocked, embargo_until FROM metadata WHERE file_path = ?",
+                    (str(file_path),)
+                )
+                row = cursor.fetchone()
+                if not row:
+                    return False
+                if row["is_blocked"]:
+                    return True
+                embargo = row["embargo_until"]
+                if embargo and str(embargo) > datetime.now().isoformat():
+                    return True
+        except Exception as e:
+            logger.error("Fehler bei Sperrprüfung für Bild %s: %s", file_path, e)
+        return False
+
+    def record_deaccession_log(
+        self,
+        target_type: str,
+        target_id: str,
+        reason: str = "KDG § 19 / DSGVO Art. 17 Recht auf Vergessenwerden",
+        operator: str = "local_archivist",
+        extra_details: Optional[Dict[str, Any]] = None,
+    ) -> int:
+        """
+        Protokolliert eine unwiderrufliche De-Akzessionierung oder Löschung
+        unter Vorab-Sicherung der kryptographischen Prüfsummen und Metadaten (OAIS / KDG).
+        """
+        snapshot: Dict[str, Any] = {"reason": reason}
+        if target_type.upper() in ("IMAGE", "FILE"):
+            meta = self.get_metadata(target_id)
+            if meta:
+                snapshot.update({
+                    "file_name": meta.get("file_name"),
+                    "signature": meta.get("signature"),
+                    "title": meta.get("title"),
+                    "date": meta.get("date"),
+                    "creator": meta.get("creator"),
+                    "sha256": meta.get("sha256"),
+                    "sha512": meta.get("sha512"),
+                    "import_id": meta.get("import_id"),
+                })
+        elif target_type.upper() in ("CLUSTER", "PERSON"):
+            cl = self.get_cluster(target_id)
+            if cl:
+                snapshot.update({
+                    "cluster_name": cl.get("name"),
+                    "face_count": cl.get("face_count"),
+                    "notes": cl.get("notes"),
+                })
+
+        if extra_details:
+            snapshot.update(extra_details)
+
+        return self.add_audit_log(
+            action="DEACCESS_RECORD",
+            target_type=target_type.upper(),
+            target_id=str(target_id),
+            details=snapshot,
+            operator=operator,
+        )
 
     def delete_cluster(self, cluster_id: str) -> bool:
         """Löscht ein Cluster aus der SQLite-Datenbank (z. B. nach Cluster-Merge)."""
@@ -609,7 +864,8 @@ class MetadataDatabase:
         try:
             with self._get_connection() as conn:
                 cursor = conn.execute("""
-                    SELECT id AS cluster_id, name AS label, face_count, preview_image, notes, updated_at
+                    SELECT id AS cluster_id, name AS label, face_count, preview_image, notes,
+                           is_blocked, embargo_until, protection_reason, privacy_status, updated_at
                     FROM clusters
                     WHERE face_count > 0 OR name IS NOT NULL
                     ORDER BY face_count DESC, id ASC
@@ -618,6 +874,7 @@ class MetadataDatabase:
                 for r in cursor.fetchall():
                     d = dict(r)
                     d["faces"] = []
+                    d["is_blocked"] = bool(d.get("is_blocked", 0))
                     if not d.get("preview_image"):
                         d["preview_image"] = f"/faces/clusters/{d['cluster_id']}/preview"
                     clusters.append(d)
@@ -1059,34 +1316,51 @@ class MetadataDatabase:
         self,
         file_path: str,
         sha256: Optional[str] = None,
+        sha512: Optional[str] = None,
         fixity_status: str = "OK",
         last_fixity_check: Optional[str] = None,
     ) -> None:
-        """Aktualisiert Fixity-Status, Checksumme und Zeitstempel für ein Digitalisat."""
-        now = last_fixity_check or datetime.now().isoformat()
+        """Aktualisiert Fixity-Status, Checksummen (SHA-256 / SHA-512) und Zeitstempel für ein Digitalisat."""
+        self.update_fixity_batch([
+            {
+                "file_path": file_path,
+                "sha256": sha256,
+                "sha512": sha512,
+                "fixity_status": fixity_status,
+                "last_fixity_check": last_fixity_check,
+            }
+        ])
+
+    def update_fixity_batch(self, updates: List[Dict[str, Any]]) -> None:
+        """
+        Aktualisiert Fixity-Status, Checksummen (SHA-256 / SHA-512) und Zeitstempel gebündelt in einer
+        einzigen SQLite-Transaktion (massiv performanter bei großen Archivbeständen).
+        """
+        if not updates:
+            return
+        now_fallback = datetime.now().isoformat()
         try:
             with self._get_connection() as conn:
-                if sha256 is not None:
-                    conn.execute(
-                        """
-                        UPDATE metadata
-                        SET sha256 = ?, fixity_status = ?, last_fixity_check = ?
-                        WHERE file_path = ?;
-                        """,
-                        (sha256, fixity_status, now, str(file_path)),
-                    )
-                else:
-                    conn.execute(
-                        """
-                        UPDATE metadata
-                        SET fixity_status = ?, last_fixity_check = ?
-                        WHERE file_path = ?;
-                        """,
-                        (fixity_status, now, str(file_path)),
-                    )
-                conn.commit()
+                with conn:
+                    for u in updates:
+                        f_path = str(u["file_path"])
+                        status = u.get("fixity_status", "OK")
+                        now = u.get("last_fixity_check") or now_fallback
+                        sha256_val = u.get("sha256")
+                        sha512_val = u.get("sha512")
+                        conn.execute(
+                            """
+                            UPDATE metadata
+                            SET sha256 = COALESCE(?, sha256),
+                                sha512 = COALESCE(?, sha512),
+                                fixity_status = ?,
+                                last_fixity_check = ?
+                            WHERE file_path = ?;
+                            """,
+                            (sha256_val, sha512_val, status, now, f_path),
+                        )
         except Exception as e:
-            logger.error("Fehler beim Aktualisieren des Fixity-Status für %s: %s", file_path, e)
+            logger.error("Fehler beim gebündelten Fixity-Update: %s", e)
 
     def verify_fixity(
         self,
@@ -1095,12 +1369,13 @@ class MetadataDatabase:
         progress_callback: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
-        Führt eine vollständige PREMIS-Fixity-Unversehrtheitsprüfung (Bitstream Preservation) durch.
-        - Vergleicht den aktuellen SHA-256 Bitstream-Hash mit der archivierten Checksumme.
+        Führt eine vollständige PREMIS Dual-Fixity-Unversehrtheitsprüfung (Bitstream Preservation nach Nestor/DIN 31644) durch.
+        - Vergleicht den aktuellen SHA-256 & SHA-512 Bitstream-Hash mit den archivierten Checksummen.
         - Erkennt Bit-Rot, Datenverfälschungen und gelöschte Master-Dateien.
         - Initialisiert bei Bedarf fehlende Hashes für Altbestände.
+        - Verwendet performantes Transaktions-Batching zur Schonung der I/O-Ressourcen.
         """
-        from app.services.metadata_service import compute_file_sha256
+        from app.services.metadata_service import compute_file_checksums
 
         results = {
             "total_checked": 0,
@@ -1117,11 +1392,11 @@ class MetadataDatabase:
             with self._get_connection() as conn:
                 if folder_path:
                     cursor = conn.execute(
-                        "SELECT file_path, file_name, sha256, fixity_status FROM metadata WHERE file_path LIKE ? || '%';",
+                        "SELECT file_path, file_name, sha256, sha512, fixity_status FROM metadata WHERE file_path LIKE ? || '%';",
                         (str(folder_path),),
                     )
                 else:
-                    cursor = conn.execute("SELECT file_path, file_name, sha256, fixity_status FROM metadata;")
+                    cursor = conn.execute("SELECT file_path, file_name, sha256, sha512, fixity_status FROM metadata;")
                 rows = cursor.fetchall()
         except Exception as e:
             logger.error("Fehler beim Laden der Metadaten für Fixity-Prüfung: %s", e)
@@ -1129,11 +1404,19 @@ class MetadataDatabase:
 
         now_iso = datetime.now().isoformat()
         total = len(rows)
+        batch_updates: List[Dict[str, Any]] = []
+        batch_size = 50
+
+        def _flush_batch():
+            if batch_updates:
+                self.update_fixity_batch(batch_updates)
+                batch_updates.clear()
 
         for idx, row in enumerate(rows):
             file_path_str = row["file_path"]
             file_name = row["file_name"] or Path(file_path_str).name
-            stored_sha = row["sha256"]
+            stored_sha256 = row["sha256"]
+            stored_sha512 = row["sha512"]
             path_obj = Path(file_path_str)
 
             results["total_checked"] += 1
@@ -1144,86 +1427,143 @@ class MetadataDatabase:
                 results["missing_items"].append({
                     "file_path": file_path_str,
                     "file_name": file_name,
-                    "expected_sha256": stored_sha,
+                    "expected_sha256": stored_sha256,
+                    "expected_sha512": stored_sha512,
                     "error": "Master-Datei existiert nicht auf dem Dateisystem",
                 })
-                self.update_fixity(file_path_str, fixity_status="MISSING", last_fixity_check=now_iso)
+                batch_updates.append({
+                    "file_path": file_path_str,
+                    "fixity_status": "MISSING",
+                    "last_fixity_check": now_iso,
+                })
                 self.add_audit_log(
                     action="FIXITY_MISSING_ALERT",
                     target_type="IMAGE",
                     target_id=file_path_str,
-                    details={"error": "Master-Datei existiert nicht auf dem Dateisystem", "expected_sha": stored_sha},
+                    details={
+                        "error": "Master-Datei existiert nicht auf dem Dateisystem",
+                        "expected_sha256": stored_sha256,
+                        "expected_sha512": stored_sha512,
+                    },
                     operator="fixity_daemon",
                 )
+                if len(batch_updates) >= batch_size:
+                    _flush_batch()
                 if progress_callback:
                     progress_callback(idx + 1, total, file_path_str, "MISSING")
                 continue
 
-            # 2. SHA-256 Bitstream-Prüfsumme im Streaming-Modus berechnen
-            current_sha = compute_file_sha256(path_obj)
-            if not current_sha:
+            # 2. Dual SHA-256 & SHA-512 Bitstream-Prüfsumme in einem Streaming-Durchlauf berechnen
+            current_sha256, current_sha512 = compute_file_checksums(path_obj)
+            if not current_sha256:
                 results["corrupted"] += 1
                 results["corrupted_items"].append({
                     "file_path": file_path_str,
                     "file_name": file_name,
-                    "expected_sha256": stored_sha,
+                    "expected_sha256": stored_sha256,
+                    "expected_sha512": stored_sha512,
                     "actual_sha256": None,
+                    "actual_sha512": None,
                     "error": "I/O-Lesefehler beim Berechnen der Prüfsumme (möglicher E/A-Hardwarefehler)",
                 })
-                self.update_fixity(file_path_str, fixity_status="READ_ERROR", last_fixity_check=now_iso)
+                batch_updates.append({
+                    "file_path": file_path_str,
+                    "fixity_status": "READ_ERROR",
+                    "last_fixity_check": now_iso,
+                })
                 self.add_audit_log(
                     action="FIXITY_READ_ERROR_ALERT",
                     target_type="IMAGE",
                     target_id=file_path_str,
-                    details={"error": "I/O-Lesefehler", "expected_sha": stored_sha},
+                    details={"error": "I/O-Lesefehler", "expected_sha256": stored_sha256},
                     operator="fixity_daemon",
                 )
+                if len(batch_updates) >= batch_size:
+                    _flush_batch()
                 if progress_callback:
                     progress_callback(idx + 1, total, file_path_str, "READ_ERROR")
                 continue
 
-            # 3. Fixity-Vergleich
-            if not stored_sha:
+            # 3. Dual-Fixity-Vergleich
+            if not stored_sha256 and not stored_sha512:
                 if calculate_missing:
-                    # Nachträgliche PREMIS-Fixity Baseline für Altbestand generieren
-                    self.update_fixity(file_path_str, sha256=current_sha, fixity_status="OK", last_fixity_check=now_iso)
+                    # Nachträgliche PREMIS-Fixity Baseline (Dual) für Altbestand generieren
+                    batch_updates.append({
+                        "file_path": file_path_str,
+                        "sha256": current_sha256,
+                        "sha512": current_sha512,
+                        "fixity_status": "OK",
+                        "last_fixity_check": now_iso,
+                    })
                     results["initialized"] += 1
                     status = "INITIALIZED"
                 else:
-                    self.update_fixity(file_path_str, fixity_status="UNVERIFIED", last_fixity_check=now_iso)
+                    batch_updates.append({
+                        "file_path": file_path_str,
+                        "fixity_status": "UNVERIFIED",
+                        "last_fixity_check": now_iso,
+                    })
                     results["unverified"] += 1
                     status = "UNVERIFIED"
-            elif current_sha == stored_sha:
-                # Bitstream intakt (revisionssicher bestätigt)
-                self.update_fixity(file_path_str, fixity_status="OK", last_fixity_check=now_iso)
-                results["intact"] += 1
-                status = "OK"
             else:
-                # Alarm: Bit-Rot oder Manipulation festgestellt!
-                self.update_fixity(file_path_str, fixity_status="CORRUPTED", last_fixity_check=now_iso)
-                self.add_audit_log(
-                    action="FIXITY_BITROT_ALERT",
-                    target_type="IMAGE",
-                    target_id=file_path_str,
-                    details={
+                # Prüfe beide Checksummen auf Bit-Rot
+                sha256_match = (not stored_sha256) or (stored_sha256 == current_sha256)
+                sha512_match = (not stored_sha512) or (stored_sha512 == current_sha512)
+
+                if sha256_match and sha512_match:
+                    # Bitstream intakt
+                    update_entry: Dict[str, Any] = {
+                        "file_path": file_path_str,
+                        "fixity_status": "OK",
+                        "last_fixity_check": now_iso,
+                    }
+                    if calculate_missing and not stored_sha512:
+                        # Upgrade: Fehlende SHA-512 für Altbestand nachträglich ergänzen
+                        update_entry["sha512"] = current_sha512
+
+                    batch_updates.append(update_entry)
+                    results["intact"] += 1
+                    status = "OK"
+                else:
+                    # Alarm: Bit-Rot oder Manipulation festgestellt!
+                    batch_updates.append({
+                        "file_path": file_path_str,
+                        "fixity_status": "CORRUPTED",
+                        "last_fixity_check": now_iso,
+                    })
+                    self.add_audit_log(
+                        action="FIXITY_BITROT_ALERT",
+                        target_type="IMAGE",
+                        target_id=file_path_str,
+                        details={
+                            "error": "Prüfsummen-Mismatch (Bit-Rot oder Dateimanipulation erkannt)",
+                            "expected_sha256": stored_sha256,
+                            "actual_sha256": current_sha256,
+                            "expected_sha512": stored_sha512,
+                            "actual_sha512": current_sha512,
+                        },
+                        operator="fixity_daemon",
+                    )
+                    results["corrupted"] += 1
+                    results["corrupted_items"].append({
+                        "file_path": file_path_str,
+                        "file_name": file_name,
+                        "expected_sha256": stored_sha256,
+                        "actual_sha256": current_sha256,
+                        "expected_sha512": stored_sha512,
+                        "actual_sha512": current_sha512,
                         "error": "Prüfsummen-Mismatch (Bit-Rot oder Dateimanipulation erkannt)",
-                        "expected_sha": stored_sha,
-                        "actual_sha": current_sha,
-                    },
-                    operator="fixity_daemon",
-                )
-                results["corrupted"] += 1
-                results["corrupted_items"].append({
-                    "file_path": file_path_str,
-                    "file_name": file_name,
-                    "expected_sha256": stored_sha,
-                    "actual_sha256": current_sha,
-                    "error": "Prüfsummen-Mismatch (Bit-Rot oder Dateimanipulation erkannt)",
-                })
-                status = "CORRUPTED"
+                    })
+                    status = "CORRUPTED"
+
+            if len(batch_updates) >= batch_size:
+                _flush_batch()
 
             if progress_callback:
                 progress_callback(idx + 1, total, file_path_str, status)
+
+        # Letzten Puffer leeren
+        _flush_batch()
 
         return results
 
