@@ -1,0 +1,261 @@
+"""
+Automatisierter Backup- & Online-Snapshot-Dienst (Kapitel 29).
+Erstellt atomare SQLite WAL-Sicherungen (PRAGMA vacuum_into) und Qdrant-Snapshots
+inklusive automatischer Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups).
+"""
+
+import hashlib
+import json
+import logging
+import os
+import shutil
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+class BackupService:
+    def __init__(self, base_backup_dir: Optional[Path] = None):
+        self.backup_dir = base_backup_dir or Path("data/backups")
+        self.sqlite_dir = self.backup_dir / "sqlite"
+        self.qdrant_dir = self.backup_dir / "qdrant"
+        self._ensure_dirs()
+
+    def _ensure_dirs(self) -> None:
+        self.sqlite_dir.mkdir(parents=True, exist_ok=True)
+        self.qdrant_dir.mkdir(parents=True, exist_ok=True)
+
+    @staticmethod
+    def _format_size(size_bytes: int) -> str:
+        for unit in ["B", "KB", "MB", "GB"]:
+            if size_bytes < 1024.0:
+                return f"{size_bytes:.1f} {unit}"
+            size_bytes /= 1024.0
+        return f"{size_bytes:.1f} TB"
+
+    def create_backup(self, operator: str = "local_archivist") -> Dict[str, Any]:
+        """
+        Führt ein vollständiges Online-Backup durch:
+        1. Atomare, nicht-blockierende SQLite-Sicherung via 'PRAGMA vacuum_into'
+        2. Qdrant-Vektordatenbank Collection-Snapshots
+        3. Automatische Backup-Rotation (7 Tage täglich, 4 Wochen wöchentlich)
+        4. Revisionssichere Protokollierung im KDG Audit-Log
+        """
+        from app.services.metadata_db import metadata_db
+
+        now = datetime.now(timezone.utc)
+        timestamp_str = now.strftime("%Y%m%d_%H%M%S")
+        backup_id = f"backup_{timestamp_str}"
+
+        results: Dict[str, Any] = {
+            "backup_id": backup_id,
+            "timestamp": now.isoformat(),
+            "operator": operator,
+            "sqlite": None,
+            "qdrant": None,
+            "rotation_removed_count": 0,
+            "success": False,
+        }
+
+        # 1. SQLite atomar sichern
+        target_db_file = self.sqlite_dir / f"metadata_backup_{timestamp_str}.db"
+        try:
+            with metadata_db._get_connection() as conn:
+                # VACUUM INTO erzeugt im WAL-Betrieb einen atomaren, konsistenten Snapshot
+                conn.execute(f"VACUUM INTO '{target_db_file.resolve()}';")
+
+            if target_db_file.exists():
+                size_bytes = target_db_file.stat().st_size
+                # SHA-256 Prüfsumme ermitteln
+                sha256 = hashlib.sha256()
+                with open(target_db_file, "rb") as f:
+                    while chunk := f.read(65536):
+                        sha256.update(chunk)
+                checksum = sha256.hexdigest()
+
+                results["sqlite"] = {
+                    "file_name": target_db_file.name,
+                    "file_path": str(target_db_file),
+                    "size_bytes": size_bytes,
+                    "size_human": self._format_size(size_bytes),
+                    "sha256": checksum,
+                    "success": True,
+                }
+                logger.info("SQLite-Online-Backup erfolgreich erstellt: %s (%s)", target_db_file.name, results["sqlite"]["size_human"])
+            else:
+                results["sqlite"] = {"success": False, "error": "Zieldatei wurde nicht erzeugt."}
+        except Exception as sq_err:
+            logger.error("Fehler bei SQLite-Sicherung: %s", sq_err)
+            results["sqlite"] = {"success": False, "error": str(sq_err)}
+
+        # 2. Qdrant Snapshot erstellen
+        try:
+            from app.services.qdrant_service import QdrantService
+            qs = QdrantService()
+            qdrant_snapshots = {}
+
+            if qs.check_health():
+                for col_name in [settings.COLLECTION_IMAGES, settings.COLLECTION_FACES]:
+                    try:
+                        snap = qs.client.create_snapshot(collection_name=col_name)
+                        qdrant_snapshots[col_name] = {
+                            "name": getattr(snap, "name", str(snap)),
+                            "size": getattr(snap, "size", 0),
+                            "created_at": getattr(snap, "creation_time", timestamp_str),
+                        }
+                    except Exception as col_err:
+                        logger.warning("Qdrant-Snapshot für %s fehlgeschlagen: %s", col_name, col_err)
+                        qdrant_snapshots[col_name] = {"error": str(col_err)}
+
+                # Metadaten über Qdrant-Snapshots ablegen
+                qdrant_meta_file = self.qdrant_dir / f"qdrant_snapshot_{timestamp_str}.json"
+                with open(qdrant_meta_file, "w", encoding="utf-8") as f:
+                    json.dump(qdrant_snapshots, f, indent=2, ensure_ascii=False)
+
+                results["qdrant"] = {
+                    "meta_file": qdrant_meta_file.name,
+                    "collections": qdrant_snapshots,
+                    "success": True,
+                }
+            else:
+                results["qdrant"] = {"success": False, "message": "Qdrant derzeit nicht erreichbar; SQLite gesichert."}
+        except Exception as qd_err:
+            logger.warning("Qdrant Snapshot übersprungen: %s", qd_err)
+            results["qdrant"] = {"success": False, "error": str(qd_err)}
+
+        # Gesamterfolg: SQLite muss mindestens erfolgreich sein
+        results["success"] = bool(results["sqlite"] and results["sqlite"].get("success"))
+
+        # 3. Rotationsrichtlinie anwenden
+        removed = self.rotate_backups(keep_days=7, keep_weeks=4)
+        results["rotation_removed_count"] = removed
+
+        # 4. KDG Audit-Log
+        try:
+            metadata_db.add_audit_log(
+                action="BACKUP_CREATED",
+                target_type="SYSTEM_BACKUP",
+                target_id=backup_id,
+                details=results,
+                operator=operator,
+            )
+        except Exception as aud_err:
+            logger.debug("Audit-Log für Backup fehlgeschlagen: %s", aud_err)
+
+        return results
+
+    def rotate_backups(self, keep_days: int = 7, keep_weeks: int = 4) -> int:
+        """
+        Rotationsrichtlinie:
+        - Alle Backups der letzten `keep_days` (z. B. 7) Tage behalten.
+        - Ältere Backups: 1 Snapshot pro Woche für die letzten `keep_weeks` (z. B. 4) Wochen.
+        - Ältere Backups jenseits des Fensters werden gelöscht.
+        """
+        removed_count = 0
+        now = datetime.now(timezone.utc)
+        daily_threshold = now - timedelta(days=keep_days)
+        max_retention_threshold = now - timedelta(days=keep_days + (keep_weeks * 7))
+
+        db_files = sorted(self.sqlite_dir.glob("metadata_backup_*.db"))
+        # Datums-Parsing
+        file_entries = []
+        for f in db_files:
+            try:
+                # Name: metadata_backup_YYYYMMDD_HHMMSS.db
+                parts = f.stem.replace("metadata_backup_", "").split("_")
+                dt = datetime.strptime(f"{parts[0]}_{parts[1]}", "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
+                file_entries.append((dt, f))
+            except Exception:
+                continue
+
+        # Wöchentlich aggregieren für den Bereich zwischen daily_threshold und max_retention_threshold
+        seen_weeks = set()
+        for dt, path in sorted(file_entries, reverse=True):
+            if dt >= daily_threshold:
+                # Innerhalb der letzten 7 Tage -> behalten
+                continue
+            elif dt >= max_retention_threshold:
+                # Innerhalb von 4 Wochen: pro Kalenderwoche nur die neueste behalten
+                week_key = (dt.year, dt.isocalendar()[1])
+                if week_key not in seen_weeks:
+                    seen_weeks.add(week_key)
+                else:
+                    try:
+                        path.unlink()
+                        removed_count += 1
+                        logger.info("Backup-Rotation: Altes Tages-Backup entfernt: %s", path.name)
+                    except Exception as e:
+                        logger.warning("Konnte altes Backup nicht löschen: %s (%s)", path, e)
+            else:
+                # Älter als 4 Wochen -> löschen
+                try:
+                    path.unlink()
+                    removed_count += 1
+                    logger.info("Backup-Rotation: Abgelaufenes Backup entfernt: %s", path.name)
+                except Exception as e:
+                    logger.warning("Konnte altes Backup nicht löschen: %s (%s)", path, e)
+
+        # Entsprechende Qdrant-Metadateien aufräumen
+        q_files = sorted(self.qdrant_dir.glob("qdrant_snapshot_*.json"))
+        for qf in q_files:
+            try:
+                parts = qf.stem.replace("qdrant_snapshot_", "").split("_")
+                dt = datetime.strptime(f"{parts[0]}_{parts[1]}", "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
+                if dt < max_retention_threshold:
+                    qf.unlink()
+            except Exception:
+                pass
+
+        return removed_count
+
+    def list_backups(self) -> List[Dict[str, Any]]:
+        """Listet alle vorhandenen SQLite-Backups mit Metadaten auf."""
+        items: List[Dict[str, Any]] = []
+        for f in sorted(self.sqlite_dir.glob("metadata_backup_*.db"), reverse=True):
+            try:
+                stat = f.stat()
+                created = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+                items.append({
+                    "id": f.stem,
+                    "filename": f.name,
+                    "file_path": str(f),
+                    "size_bytes": stat.st_size,
+                    "size_human": self._format_size(stat.st_size),
+                    "created_at": created,
+                    "type": "sqlite_wal_snapshot",
+                })
+            except Exception:
+                continue
+        return items
+
+    def get_backup_stats(self) -> Dict[str, Any]:
+        """Gibt Gesamtzahl, aggregierten Speicherbedarf und Zeitstempel des letzten Backups zurück."""
+        backups = self.list_backups()
+        total_bytes = sum(b["size_bytes"] for b in backups)
+        last_backup = backups[0]["created_at"] if backups else None
+
+        return {
+            "total_backups": len(backups),
+            "total_size_bytes": total_bytes,
+            "total_size_human": self._format_size(total_bytes),
+            "last_backup_at": last_backup,
+            "backup_dir": str(self.backup_dir.resolve()),
+            "sqlite_dir": str(self.sqlite_dir.resolve()),
+            "qdrant_dir": str(self.qdrant_dir.resolve()),
+        }
+
+
+backup_service = BackupService()
+
+
+if __name__ == "__main__":
+    import sys
+    print("Starte manuelles Archiv-Backup...")
+    svc = BackupService()
+    res = svc.create_backup(operator="cli")
+    print(json.dumps(res, indent=2))
+    sys.exit(0 if res.get("success") else 1)

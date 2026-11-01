@@ -220,6 +220,14 @@ Rechts oben in der Menüleiste befindet sich die Benutzeranmeldung (**„Anmelde
 10. **Resiliente Netzlaufwerk-Einbindung (NAS / SMB / GVFS):**
     * Befinden sich Originalscans auf einem externen Netzlaufwerk (NAS) und dieses ist vorübergehend nicht eingehängt, zeigt das System stilvolle Ersatz-Silhouetten.
     * Sobald das NAS im Dateimanager eingehängt wird, erkennt das System die Freigabe vollautomatisch und liefert sofort die echten Gesichts-Crops und Archivbilder aus – selbst wenn sich der dynamische GNOME-GVFS-Mountpoint (z. B. durch IP- oder mDNS-Wechsel) geändert hat. Eine erneute Indexierung ist nicht erforderlich.
+11. **Biografischer Lebenszeitstrahl & Altersberechnung (Button *„Lebenszeitstrahl“*):**
+    * Öffnet ein dediziertes Biografie-Modal zur Erfassung von Lebensstationen (Geburtsjahr, Priesterweihe, Bischofsweihe, Sterbejahr, GND-Normdaten).
+    * Ordnet alle Porträts der Person chronologisch an und berechnet automatisch das Lebensalter zum Aufnahmezeitpunkt (`Aufnahmejahr - Geburtsjahr`) inklusive Zuordnung zu klerikalen Lebensphasen (*Alumnus/Seminarist, Priesterjahre, Bischofsamt, Altersphase*).
+12. **Altersinvariante Cluster-Vorschläge (Cross-Decade Tracking):**
+    * Das System analysiert archivweit Gesichtsmerkmale über Zeitspannen von mehr als 15 Jahren und schlägt mögliche Übereinstimmungen vor (z. B. junger Kaplan 1920 vs. gealterter Dompropst 1965).
+    * Bestätigung und Zusammenführung erfolgen mit einem einzigen Klick direkt aus dem Vorschlagsbanner.
+13. **Revisionsdaten & Historie:**
+    * Im Header jedes Personen-Clusters dokumentiert ein Info-Widget den aktuellen Prüfstatus (`VERIFIED` oder `KI_AUTO`), das Datum der letzten Bearbeitung, den bearbeitenden Archivar sowie die lückenlose Historie früherer Namen.
 
 ### Tab 3: Bestände & Upload
 Ermöglicht das Hinzufügen von Bildern direkt über die Weboberfläche:
@@ -231,12 +239,27 @@ Ermöglicht das Hinzufügen von Bildern direkt über die Weboberfläche:
 2. **Neue Scans per Drag-and-Drop hochladen:**
    * Ziehen Sie Bilddateien (JPG, PNG, WEBP, TIF/TIFF) und optionale `.json`-Sidecars direkt in die gestrichelte Ablagezone.
    * Das System speichert die Dateien im Archiv und berechnet sofort alle Merkmals-Embeddings und Metadaten.
+3. **Resilientes Ingest-Fehlerjournal (Reject Log) & Quarantäne:**
+   * Unterhalb des Import-Bereichs dokumentiert das Fehlerjournal beschädigte, korrupte oder nicht lesbare Scans mit Zeitstempel und genauer Fehlerursache.
+   * Archivare können betroffene Dateien per 1-Klick in den geschützten Ordner `data/quarantine/` verschieben oder nach Behebung erneut scannen.
+4. **Automatisierte Online-Backups & Snapshots:**
+   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (`VACUUM INTO`) sowie von Qdrant-Vektor-Snapshots direkt über das Webinterface.
+   * Eine übersichtliche Snapshot-Tabelle listet alle Datensicherungen mit Zeitstempel und Dateigröße auf.
+5. **Findbuch-CSV/Excel-Synchronisation:**
+   * Laden Sie bestehende Erschließungstabellen (CSV) hoch, um Altdaten aus ACTApro, Faust oder Excel abzugleichen.
+   * Automatische Erkennung relevanter Spalten (Signatur, Titel, Datierung, etc.) mit Vorschau und 1-Klick-Zusammenführung mit vorhandenen Scans.
 
-### Tab 4: Digitaler Leuchttisch & Archiv-Export (Findbuch, EAD3, LIDO, PDF)
+### Tab 4: Digitaler Leuchttisch, Kollektionen & Stapel-Katalogisierung
 Der digitale Leuchttisch dient als visuelle Arbeitsmappe für Kuration, Ausstellungen, Publikationen und den standardisierten Datenaustausch:
 1. **Bilder sammeln:** Fügen Sie beliebige Suchergebnisse oder Gesichts-Cluster per Klick auf das Leuchttisch-Symbol (`📌`) zur Arbeitsmappe hinzu.
-2. **Archivische Notizen:** Zu jedem Bild auf dem Leuchttisch können arbeitsmappen-spezifische Kurationsnotizen erfasst werden.
-3. **Multi-Format-Export:**
+2. **Kuratoren-Kollektionen & Virtuelle Ausstellungen:**
+   * Erstellen Sie eigene thematische Mappen (z. B. *„Bischofsporträts 19. Jh.“*, *„Altaraufsätze Barock“*) mit Titel, Kurator und Erläuterungen.
+   * Weisen Sie die Bilder des Leuchttischs gesammelt einer Kollektion zu oder laden Sie bestehende Kollektionen zur Weiterarbeit.
+3. **Stapel-Metadatenkatalogisierung & Signatur-Sequenzierung:**
+   * Markieren Sie mehrere Bilder auf dem Leuchttisch und klicken Sie auf **„Stapel-Metadaten“**.
+   * Vergeben Sie einheitliche Angaben (Datierung, Fotograf, Rechte) und nutzen Sie die intelligente Signatur-Sequenzierung mit Zählern (`Archiv-2024-{seq:03d}` erzeugt automatisch fortlaufende Nummern `001`, `002`, `003`...).
+4. **Archivische Notizen:** Zu jedem Bild auf dem Leuchttisch können arbeitsmappen-spezifische Kurationsnotizen erfasst werden.
+5. **Multi-Format-Export:**
    * **PDF-Kontaktabzug:** Druckfähiges DIN-A4-Dokument (wahlweise als 2x3 Raster-Kontaktabzug oder Einzeldossier).
    * **Findbuch (CSV):** Excel-kompatible Tabelle (UTF-8 mit BOM, Semikolon) nach ISAD(G) / Dublin Core für Archivinformationssysteme (AIS).
    * **EAD3 (XML):** Standardkonformes *Encoded Archival Description Version 3* Findbuch nach ISAD(G) für das *Archivportal-D*, das *Bundesarchiv* und kommunale/kirchliche Fachsoftware (*ScopeArchiv, ACTApro, Augias*).
@@ -286,8 +309,15 @@ Klick auf ein beliebiges Bild öffnet die vergrößerte Detailansicht:
 * **Normdaten-Anreicherung (GND & Iconclass) & Trägererkennung:**
   * **Thesaurus-Vorschläge:** Über die integrierte Offline-Normdatenbank schlägt das System passende GND-Begriffe (Personen, Sakralbauten, liturgische Gefäße, Paramente) und Iconclass-Notationen vor.
   * **Physikalische Trägeranalyse:** Erkennt automatisch historische Foto-Verfahren (Albuminabzüge im Sepiaton, Silbergelatine-SW-Abzüge, Cyanotypien / Eisenblaudrucke) und schätzt historische Formate (z. B. Carte de Visite).
-* **Langzeit-Bestandserhaltung & PREMIS 3.0 Export (Dual-Fixity):**
-  * Über das Aktionsmenü kann ein standardkonformer **PREMIS 3.0 XML-Datensatz** nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit über **Dual-Checksummen (SHA-256 und SHA-512)** und den vollständigen Lebenszyklus des Digitalisats für übergeordnete Archive.
+* **Konservatorische Zustandsdokumentation & Schadenskartierung:**
+  * Im Tab **„Zustand & Schäden“** können Restauratoren und Archivare Erhaltungsstufen nach DIN EN 16095 / ICOM-CC vergeben (Stufe I *Stabil*, Stufe II *Gut*, Stufe III *Gefährdet*, Stufe IV *Akut gefährdet / Quarantäne*).
+  * **Interaktive Schadenskartierung:** Zeichnen Sie mit der Maus Bounding-Boxen um Schäden direkt auf dem Bildscan (unterstützt *Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Fehlstellen, Vergilbung, Verschmutzung*).
+  * Das System schlägt automatisch Erhaltungsstufen vor (`suggest_preservation_level`) und bettet diese normkonform in das PREMIS-3.0-XML (`<premis:preservationLevel>`) ein.
+* **Bistums-Gazetteer & Historische Georeferenzierung:**
+  * Wählen Sie in der Seitenleiste Pfarreien, Dekanate und historische Kirchengebäude aus der integrierten Geodatenbank aus.
+  * GPS-Koordinaten werden automatisch verknüpft und können im Suchfrontend zur regionalen Eingrenzung genutzt werden.
+* **Langzeit-Bestandserhaltung & PREMIS 3.0 Export (Dual-Fixity & Preservation Level):**
+  * Über das Aktionsmenü kann ein standardkonformer **PREMIS 3.0 XML-Datensatz** nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit über **Dual-Checksummen (SHA-256 und SHA-512)**, den ICOM-Erhaltungszustand und den vollständigen Lebenszyklus des Digitalisats für übergeordnete Archive.
 * **Adobe XMP Sidecars:**
   * Über das Dropdown-Menü **„XMP“** lassen sich Dublin-Core-konforme `.xmp`-Metadaten-Dateien herunterladen oder direkt neben dem Original-Masterbild auf der Festplatte sichern.
 * **Navigation & Schließen:**
@@ -379,6 +409,16 @@ Zum Schutz vor unbemerktem Datenverlust durch Bit-Rot (schleichende Zersetzung m
   * `0`: Alle Dateien intakt.
   * `1`: Fehlende Dateien entdeckt.
   * `2`: Korrupte Dateien (Bit-Rot) entdeckt.
+
+### Nativer Kernel-CIFS-Mount für Netzlaufwerke (NAS / SMB)
+Liegen Bildmaster auf einem NAS, wird dringend empfohlen, dieses nicht über den GNOME-Desktop (GVFS) unter `/run/user/1000/gvfs/...` anzubinden, sondern als nativen Linux-Kernel-Mount:
+* Verhindert Einfrieren bei Netzwerklatenzen im Kernel `D-State`.
+* Bis zu 5-mal höherer Datendurchsatz bei der Indexierung.
+* Einrichtungsassistent: `sudo bash scripts/mount_archive_cifs.sh /mnt/archiv_nas`
+* Detaillierte Anleitung: [docs/cifs_nas_einbindung.md](docs/cifs_nas_einbindung.md).
+
+### Performance-Tuning für Standard-Büro-PCs
+Hinweise und optimale Batch-Größen für Standard-Bürorechner ohne dedizierte GPU (Intel Core i5/i7, 16 GB RAM, reine CPU-Berechnung) finden Sie im Leitfaden [docs/performance_tuning.md](docs/performance_tuning.md).
 
 ### Fehlerbehebung
 

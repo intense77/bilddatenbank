@@ -124,3 +124,34 @@ def prune_thumbnail_cache(
     from app.services.thumbnail_service import thumbnail_service
     return thumbnail_service.prune_lru(target_mb=target_mb, force=force)
 
+
+# --- Automatisierte Online-Snapshots & Backup-Rotation (Kapitel 29) ---
+
+@router.post("/backup")
+def create_system_backup(
+    admin: Optional[User] = Depends(require_admin),
+):
+    """
+    Führt ein atomares Online-Backup von SQLite und Qdrant-Snapshots aus.
+    Rotiert alte Backups gemäß Aufbewahrungsrichtlinie (7 Tage täglich, 4 Wochen wöchentlich).
+    """
+    from app.services.backup_service import backup_service
+    operator = admin.username if admin else "local_archivist"
+    res = backup_service.create_backup(operator=operator)
+    if not res.get("success"):
+        raise HTTPException(status_code=500, detail=f"Backup fehlgeschlagen: {res.get('sqlite', {}).get('error')}")
+    return res
+
+
+@router.get("/backups")
+def get_system_backups(
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Liefert Statistiken und eine Liste aller vorhandenen Online-Snapshots."""
+    from app.services.backup_service import backup_service
+    return {
+        "status": "success",
+        "stats": backup_service.get_backup_stats(),
+        "backups": backup_service.list_backups(),
+    }
+

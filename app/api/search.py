@@ -70,6 +70,15 @@ class SemanticSearchResult(BaseModel):
     matched_query: Optional[str] = Field(default=None, description="Der Begriff oder Name, der den Treffer ausgelöst hat")
     iconclass: Optional[str] = Field(default=None, description="Iconclass-Notation christlicher Ikonographie")
     thesaurus_category: Optional[str] = Field(default=None, description="Kategorie im kirchlichen Thesaurus (z. B. Paramente, Vasa sacra)")
+    latitude: Optional[float] = Field(default=None, description="Breitengrad WGS84")
+    longitude: Optional[float] = Field(default=None, description="Längengrad WGS84")
+    parish_id: Optional[int] = Field(default=None, description="Pfarreien-Kataster ID")
+    diocese: Optional[str] = Field(default=None, description="Bistum")
+    deanery: Optional[str] = Field(default=None, description="Dekanat")
+    parish: Optional[str] = Field(default=None, description="Pfarrei")
+    church_name: Optional[str] = Field(default=None, description="Kirche oder Sakralbau")
+    building_type: Optional[str] = Field(default=None, description="Sakraler Baukörpertyp")
+
 
 
 class FaceSearchResult(BaseModel):
@@ -123,6 +132,10 @@ class ClusterResponse(BaseModel):
     embargo_until: Optional[str] = Field(default=None, description="Ablaufdatum der archivischen Schutzfrist (ISO-Format)")
     protection_reason: Optional[str] = Field(default=None, description="Rechtsgrundlage / Notiz zum Sperrvermerk")
     privacy_status: Optional[str] = Field(default="PUBLIC", description="Datenschutz-Status: PUBLIC, RESTRICTED, BLOCKED")
+    labeled_at: Optional[str] = Field(default=None, description="Zeitstempel der letzten Überprüfung/Benennung")
+    labeled_by: Optional[str] = Field(default=None, description="Bearbeiter / Archivar")
+    previous_labels: List[str] = Field(default_factory=list, description="Frühere Benennungen")
+    curation_status: Optional[str] = Field(default="KI_AUTO", description="KI_AUTO oder VERIFIED")
 
 
 class PersonProtectionRequest(BaseModel):
@@ -224,6 +237,8 @@ def item_matches_facets(
     year_to: Optional[int] = None,
     signature_filter: Optional[str] = None,
     creator_filter: Optional[str] = None,
+    diocese_filter: Optional[str] = None,
+    building_type_filter: Optional[str] = None,
 ) -> bool:
     """
     Prüft strikt, ob ein Datenpunkt die aktiven Facetten erfüllt:
@@ -231,6 +246,8 @@ def item_matches_facets(
     - Historischer Zeitraum (year_from / year_to)
     - Archivsignatur (signature_filter)
     - Fotograf / Urheber (creator_filter)
+    - Territorium / Bistum (diocese_filter)
+    - Sakraler Baukörper (building_type_filter)
     """
     payload = payload or {}
     meta_sq = meta_sq or {}
@@ -260,6 +277,18 @@ def item_matches_facets(
     if creator_filter and creator_filter.strip():
         cre = (meta_sq.get("creator") or payload.get("creator") or "").strip().lower()
         if creator_filter.strip().lower() not in cre:
+            return False
+
+    # 5. Bistum / Territorium
+    if diocese_filter and diocese_filter.strip():
+        dio = (meta_sq.get("diocese") or payload.get("diocese") or "").strip().lower()
+        if diocese_filter.strip().lower() not in dio:
+            return False
+
+    # 6. Sakraler Baukörper
+    if building_type_filter and building_type_filter.strip():
+        bt = (meta_sq.get("building_type") or payload.get("building_type") or "").strip().lower()
+        if building_type_filter.strip().lower() not in bt:
             return False
 
     return True
@@ -293,6 +322,8 @@ def search_semantic(
     epoch: Optional[str] = Query(default=None, description="Vordefinierte Epoche (z.B. 'kaiserreich', 'weimar', 'nachkrieg', 'konzil', 'modern')"),
     signature: Optional[str] = Query(default=None, description="Filter nach Archivsignatur / Signatur-Präfix"),
     creator: Optional[str] = Query(default=None, description="Filter nach Fotograf / Urheber / Atelier"),
+    diocese: Optional[str] = Query(default=None, description="Filter nach Bistum / Territorium"),
+    building_type: Optional[str] = Query(default=None, description="Filter nach sakralem Baukörper (z.B. Kirchturm, Hochaltar, Portal)"),
     clip_service: ClipService = Depends(get_clip_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
     variant_service: VariantService = Depends(get_variant_service),
@@ -304,7 +335,8 @@ def search_semantic(
     Beschreibung) und führt eine transparente Relevanz-Verschmelzung mit sauberer Abgrenzung
     und Paginierung (offset/limit) durch.
     Unterstützt strikte Facettierung nach Import-Chargen (`batch_id`), historischer Zeitleiste
-    (`year_from`/`year_to`/`epoch`), Signatur (`signature`) und Urheber (`creator`).
+    (`year_from`/`year_to`/`epoch`), Signatur (`signature`), Urheber (`creator`),
+    Bistum (`diocese`) und sakralem Baukörper (`building_type`).
     """
     # Direkte Aufrufe außerhalb von FastAPI (z.B. Tests) absichern:
     if hasattr(score_threshold, "default"):
@@ -327,6 +359,10 @@ def search_semantic(
         signature = signature.default
     if hasattr(creator, "default"):
         creator = creator.default
+    if hasattr(diocese, "default"):
+        diocese = diocese.default
+    if hasattr(building_type, "default"):
+        building_type = building_type.default
     if hasattr(q, "default"):
         q = q.default or ""
 
@@ -339,7 +375,7 @@ def search_semantic(
             year_to = e_to
 
     q_clean = (q or "").strip().lower()
-    has_facet_filters = bool(batch_id or year_from is not None or year_to is not None or signature or creator)
+    has_facet_filters = bool(batch_id or year_from is not None or year_to is not None or signature or creator or diocese or building_type)
 
     # Spezialfall: Kein Suchbegriff oder Wildcard '*' (Reines Durchstöbern nach Bestand / Zeitleiste / Facetten)
     if not q_clean or q_clean == "*":
@@ -396,6 +432,8 @@ def search_semantic(
                 year_to=year_to,
                 signature_filter=signature,
                 creator_filter=creator,
+                diocese_filter=diocese,
+                building_type_filter=building_type,
             ):
                 continue
 
@@ -409,6 +447,10 @@ def search_semantic(
                 matched_q_parts.append(f"Fotograf: {creator}")
             if signature:
                 matched_q_parts.append(f"Signatur: {signature}")
+            if diocese:
+                matched_q_parts.append(f"Bistum: {diocese}")
+            if building_type:
+                matched_q_parts.append(f"Baukörper: {building_type}")
 
             results.append(
                 SemanticSearchResult(
@@ -427,6 +469,14 @@ def search_semantic(
                     matched_query=", ".join(matched_q_parts) if matched_q_parts else "Facetten-Filter",
                     iconclass=None,
                     thesaurus_category=None,
+                    latitude=(meta_sq.get("latitude") if meta_sq else None) or payload.get("latitude"),
+                    longitude=(meta_sq.get("longitude") if meta_sq else None) or payload.get("longitude"),
+                    parish_id=(meta_sq.get("parish_id") if meta_sq else None) or payload.get("parish_id"),
+                    diocese=(meta_sq.get("diocese") if meta_sq else None) or payload.get("diocese"),
+                    deanery=(meta_sq.get("deanery") if meta_sq else None) or payload.get("deanery"),
+                    parish=(meta_sq.get("parish") if meta_sq else None) or payload.get("parish"),
+                    church_name=(meta_sq.get("church_name") if meta_sq else None) or payload.get("church_name"),
+                    building_type=(meta_sq.get("building_type") if meta_sq else None) or payload.get("building_type"),
                 )
             )
 
@@ -714,6 +764,8 @@ def search_semantic(
             year_to=year_to,
             signature_filter=signature,
             creator_filter=creator,
+            diocese_filter=diocese,
+            building_type_filter=building_type,
         ):
             continue
         payloads_by_id[str(hit.id)] = payload
@@ -746,17 +798,25 @@ def search_semantic(
             score=round(score, 4),
             file_path=file_path,
             file_name=file_name,
-            title=payload.get("title"),
-            creator=payload.get("creator"),
-            date=payload.get("date"),
-            signature=payload.get("signature"),
-            description=payload.get("description"),
+            title=payload.get("title") or (meta_sq.get("title") if meta_sq else None),
+            creator=payload.get("creator") or (meta_sq.get("creator") if meta_sq else None),
+            date=payload.get("date") or (meta_sq.get("date") if meta_sq else None),
+            signature=payload.get("signature") or (meta_sq.get("signature") if meta_sq else None),
+            description=payload.get("description") or (meta_sq.get("description") if meta_sq else None),
             keywords=payload.get("keywords") or [],
             persons=sorted(list(matched_persons)),
             match_type=match_type,
             matched_query=matched_query_str,
             iconclass=item_iconclass,
             thesaurus_category=item_thesaurus_category,
+            latitude=(meta_sq.get("latitude") if meta_sq else None) or payload.get("latitude"),
+            longitude=(meta_sq.get("longitude") if meta_sq else None) or payload.get("longitude"),
+            parish_id=(meta_sq.get("parish_id") if meta_sq else None) or payload.get("parish_id"),
+            diocese=(meta_sq.get("diocese") if meta_sq else None) or payload.get("diocese"),
+            deanery=(meta_sq.get("deanery") if meta_sq else None) or payload.get("deanery"),
+            parish=(meta_sq.get("parish") if meta_sq else None) or payload.get("parish"),
+            church_name=(meta_sq.get("church_name") if meta_sq else None) or payload.get("church_name"),
+            building_type=(meta_sq.get("building_type") if meta_sq else None) or payload.get("building_type"),
         )
 
     # Fehlende Personen- und Metadaten-Treffer nachladen
@@ -838,6 +898,8 @@ def search_semantic(
             year_to=year_to,
             signature_filter=signature,
             creator_filter=creator,
+            diocese_filter=diocese,
+            building_type_filter=building_type,
         ):
             continue
 
@@ -864,6 +926,14 @@ def search_semantic(
             matched_query=p_info.get("matched_query"),
             iconclass=thesaurus_iconclass,
             thesaurus_category=thesaurus_category,
+            latitude=(meta_sq.get("latitude") if meta_sq else None) or img_payload.get("latitude"),
+            longitude=(meta_sq.get("longitude") if meta_sq else None) or img_payload.get("longitude"),
+            parish_id=(meta_sq.get("parish_id") if meta_sq else None) or img_payload.get("parish_id"),
+            diocese=(meta_sq.get("diocese") if meta_sq else None) or img_payload.get("diocese"),
+            deanery=(meta_sq.get("deanery") if meta_sq else None) or img_payload.get("deanery"),
+            parish=(meta_sq.get("parish") if meta_sq else None) or img_payload.get("parish"),
+            church_name=(meta_sq.get("church_name") if meta_sq else None) or img_payload.get("church_name"),
+            building_type=(meta_sq.get("building_type") if meta_sq else None) or img_payload.get("building_type"),
         )
 
     # Nun noch alle reinen Metadaten-Treffer hinzufügen
@@ -881,6 +951,8 @@ def search_semantic(
             year_to=year_to,
             signature_filter=signature,
             creator_filter=creator,
+            diocese_filter=diocese,
+            building_type_filter=building_type,
         ):
             continue
 
@@ -901,13 +973,21 @@ def search_semantic(
             matched_query=m_info.get("matched_query"),
             iconclass=m_info.get("iconclass") or thesaurus_iconclass,
             thesaurus_category=m_info.get("thesaurus_category") or thesaurus_category,
+            latitude=m_row.get("latitude"),
+            longitude=m_row.get("longitude"),
+            parish_id=m_row.get("parish_id"),
+            diocese=m_row.get("diocese"),
+            deanery=m_row.get("deanery"),
+            parish=m_row.get("parish"),
+            church_name=m_row.get("church_name"),
+            building_type=m_row.get("building_type"),
         )
 
     # Sortiere nach Score absteigend (oder chronologisch wenn nur Zeitraum aktiv)
     sorted_results = sorted(results_map.values(), key=lambda r: (r.score, r.file_path), reverse=True)
 
     # Wenn Facetten aktiv sind, strikte Sicherheitsfilterung
-    if batch_id or year_from is not None or year_to is not None or signature or creator:
+    if batch_id or year_from is not None or year_to is not None or signature or creator or diocese or building_type:
         sorted_results = [
             r for r in sorted_results
             if item_matches_facets(
@@ -919,6 +999,8 @@ def search_semantic(
                 year_to=year_to,
                 signature_filter=signature,
                 creator_filter=creator,
+                diocese_filter=diocese,
+                building_type_filter=building_type,
             )
         ]
 
@@ -1146,7 +1228,12 @@ def label_cluster(
     if not final_label or not final_label.strip():
         raise HTTPException(status_code=400, detail="Ein nicht-leerer Klarname (Label) muss angegeben werden.")
 
-    updated_count = clustering_service.label_cluster(cluster_id=cluster_id, label=final_label.strip())
+    curator_name = curator.username if curator and hasattr(curator, "username") else "curator"
+    updated_count = clustering_service.label_cluster(
+        cluster_id=cluster_id,
+        label=final_label.strip(),
+        labeled_by=curator_name,
+    )
     if updated_count == 0:
         raise HTTPException(status_code=404, detail=f"Kein Gesicht mit cluster_id '{cluster_id}' gefunden.")
 
@@ -1157,12 +1244,15 @@ def label_cluster(
             cluster_id=cluster_id,
             name=final_label.strip(),
             preview_image=f"/faces/clusters/{cluster_id}/preview",
+            labeled_at=datetime.now().isoformat(),
+            labeled_by=curator_name,
+            curation_status="VERIFIED",
         )
         metadata_db.add_audit_log(
             action="RENAME_CLUSTER",
             target_type="CLUSTER",
             target_id=cluster_id,
-            details={"new_label": final_label.strip(), "updated_faces": updated_count},
+            details={"new_label": final_label.strip(), "updated_faces": updated_count, "labeled_by": curator_name},
         )
     except Exception as e:
         logger.warning("Konnte Cluster nicht in SQLite speichern: %s", e)
@@ -1171,6 +1261,7 @@ def label_cluster(
         "status": "success",
         "cluster_id": cluster_id,
         "label": final_label.strip(),
+        "labeled_by": curator_name,
         "updated_faces": updated_count,
     }
 
@@ -1197,12 +1288,17 @@ def label_single_face(
             detail="Biometrische Gesichtserkennung ist in der Systemkonfiguration deaktiviert."
         )
     try:
-        res = clustering_service.label_face(face_id=face_id, label=request.label)
+        curator_name = curator.username if curator and hasattr(curator, "username") else "curator"
+        res = clustering_service.label_face(
+            face_id=face_id,
+            label=request.label,
+            labeled_by=curator_name,
+        )
         metadata_db.add_audit_log(
             action="LABEL_FACE",
             target_type="FACE",
             target_id=face_id,
-            details={"label": request.label.strip()},
+            details={"label": request.label.strip(), "labeled_by": curator_name},
         )
         return res
     except ValueError as e:
@@ -1844,6 +1940,202 @@ def update_image_metadata(
         logger.warning("Konnte XMP-Sidecar nicht aktualisieren: %s", e)
 
     return {"status": "success", "metadata": saved}
+
+
+class BatchMetadataUpdateRequest(BaseModel):
+    paths: List[str] = Field(..., min_length=1, description="Liste der zu bearbeitenden Bildpfade")
+    title: Optional[str] = None
+    apply_title: bool = False
+    date: Optional[str] = None
+    apply_date: bool = False
+    creator: Optional[str] = None
+    apply_creator: bool = False
+    description: Optional[str] = None
+    apply_description: bool = False
+    description_mode: str = Field("append", description="'append' (anfügen) oder 'replace' (überschreiben)")
+    persons: Optional[List[str]] = None
+    apply_persons: bool = False
+    persons_mode: str = Field("append", description="'append' (ergänzen) oder 'replace' (überschreiben)")
+    keywords: Optional[List[str]] = None
+    apply_keywords: bool = False
+    keywords_mode: str = Field("append", description="'append' (ergänzen) oder 'replace' (überschreiben)")
+    update_xmp: bool = Field(True, description="Adobe XMP-Sidecars synchronisieren")
+
+
+@router.post("/images/metadata/batch")
+def batch_update_metadata(
+    data: BatchMetadataUpdateRequest,
+    qdrant: QdrantService = Depends(get_qdrant_service),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Simultane Stapelbearbeitung von Metadaten für beliebig viele Archivbilder.
+    Unterstützt intelligentes Mergen / Überschreiben in SQLite, Qdrant und XMP-Sidecars.
+    """
+    import json
+    from app.services.metadata_db import metadata_db
+    from app.services.xmp_service import xmp_service
+
+    db_updates: List[Dict[str, Any]] = []
+    failed_paths: List[str] = []
+
+    for raw_path in data.paths:
+        try:
+            safe_path = validate_safe_image_path(raw_path)
+            abs_str = str(safe_path.resolve())
+            existing = metadata_db.get_metadata(abs_str) or {}
+
+            # Titel berechnen
+            new_title = data.title if data.apply_title else existing.get("title")
+
+            # Datum berechnen
+            new_date = data.date if data.apply_date else existing.get("date")
+
+            # Urheber berechnen
+            new_creator = data.creator if data.apply_creator else existing.get("creator")
+
+            # Beschreibung berechnen (anfügen oder ersetzen)
+            if data.apply_description:
+                if data.description_mode == "append":
+                    ex_desc = (existing.get("description") or "").strip()
+                    new_desc = f"{ex_desc}\n{data.description.strip()}".strip() if ex_desc else (data.description.strip() if data.description else "")
+                else:
+                    new_desc = data.description.strip() if data.description else ""
+            else:
+                new_desc = existing.get("description")
+
+            # Personen berechnen (ergänzen oder ersetzen)
+            if data.apply_persons:
+                add_persons = [p.strip() for p in (data.persons or []) if p and p.strip()]
+                if data.persons_mode == "append":
+                    ex_persons = existing.get("persons") or []
+                    if isinstance(ex_persons, str):
+                        try:
+                            ex_persons = json.loads(ex_persons)
+                        except Exception:
+                            ex_persons = [p.strip() for p in ex_persons.split(",") if p.strip()]
+                    new_persons = list(dict.fromkeys(ex_persons + add_persons))
+                else:
+                    new_persons = add_persons
+            else:
+                new_persons = existing.get("persons") or []
+
+            # Schlagwörter berechnen (ergänzen oder ersetzen)
+            if data.apply_keywords:
+                add_keywords = [k.strip() for k in (data.keywords or []) if k and k.strip()]
+                if data.keywords_mode == "append":
+                    ex_keywords = existing.get("keywords") or []
+                    if isinstance(ex_keywords, str):
+                        try:
+                            ex_keywords = json.loads(ex_keywords)
+                        except Exception:
+                            ex_keywords = [k.strip() for k in ex_keywords.split(",") if k.strip()]
+                    new_keywords = list(dict.fromkeys(ex_keywords + add_keywords))
+                else:
+                    new_keywords = add_keywords
+            else:
+                new_keywords = existing.get("keywords") or []
+
+            db_updates.append({
+                "file_path": abs_str,
+                "file_name": safe_path.name,
+                "signature": existing.get("signature"),
+                "title": new_title,
+                "date": new_date,
+                "creator": new_creator,
+                "description": new_desc,
+                "persons": new_persons,
+                "keywords": new_keywords,
+                "safe_path": safe_path,
+            })
+        except Exception as e:
+            logger.warning("Batch-Metadaten: Pfad %s übersprungen (%s)", raw_path, e)
+            failed_paths.append(raw_path)
+
+    # 1. In SQLite transaktionssicher speichern
+    metadata_db.batch_upsert_metadata(db_updates)
+
+    # 2. In Qdrant synchronisieren
+    for upd in db_updates:
+        try:
+            records, _ = qdrant.client.scroll(
+                collection_name=settings.COLLECTION_IMAGES,
+                scroll_filter=rest_models.Filter(
+                    should=[
+                        rest_models.FieldCondition(key="file_path", match=rest_models.MatchValue(value=upd["file_path"])),
+                        rest_models.FieldCondition(key="image_path", match=rest_models.MatchValue(value=upd["file_path"])),
+                    ]
+                ),
+                limit=1,
+                with_payload=False
+            )
+            if records:
+                payload_diff = {}
+                if data.apply_title:
+                    payload_diff["title"] = upd["title"]
+                if data.apply_date:
+                    payload_diff["date"] = upd["date"]
+                if data.apply_creator:
+                    payload_diff["creator"] = upd["creator"]
+                if data.apply_description:
+                    payload_diff["description"] = upd["description"]
+                if data.apply_persons:
+                    payload_diff["persons"] = upd["persons"]
+                if data.apply_keywords:
+                    payload_diff["keywords"] = upd["keywords"]
+
+                if payload_diff:
+                    qdrant.client.set_payload(
+                        collection_name=settings.COLLECTION_IMAGES,
+                        payload=payload_diff,
+                        points=[records[0].id],
+                    )
+        except Exception as qe:
+            logger.debug("Qdrant-Sync für %s: %s", upd["file_path"], qe)
+
+    # 3. XMP-Sidecars schreiben (falls aktiviert)
+    if data.update_xmp:
+        for upd in db_updates:
+            try:
+                xmp_service.write_sidecar(
+                    image_path=upd["safe_path"],
+                    title=upd["title"],
+                    description=upd["description"],
+                    creator=upd["creator"],
+                    date=upd["date"],
+                    signature=upd["signature"],
+                    persons=upd["persons"],
+                )
+            except Exception as xe:
+                logger.debug("XMP-Sidecar-Schreibfehler bei %s: %s", upd["file_path"], xe)
+
+    # 4. Audit-Log protokollieren
+    applied_fields = []
+    if data.apply_title: applied_fields.append("Titel")
+    if data.apply_date: applied_fields.append("Datierung")
+    if data.apply_creator: applied_fields.append("Urheber")
+    if data.apply_description: applied_fields.append(f"Beschreibung ({data.description_mode})")
+    if data.apply_persons: applied_fields.append(f"Personen ({data.persons_mode})")
+    if data.apply_keywords: applied_fields.append(f"Schlagwörter ({data.keywords_mode})")
+
+    metadata_db.add_audit_log(
+        action="BATCH_UPDATE_METADATA",
+        target_type="IMAGE_BATCH",
+        target_id=f"{len(db_updates)} Bilder",
+        details={
+            "count": len(db_updates),
+            "failed_count": len(failed_paths),
+            "applied_fields": applied_fields,
+        },
+        operator=curator.username if curator else "local_archivist",
+    )
+
+    return {
+        "status": "success",
+        "updated_count": len(db_updates),
+        "failed_count": len(failed_paths),
+        "applied_fields": applied_fields,
+    }
 
 
 class ImageEditSettingsRequest(BaseModel):

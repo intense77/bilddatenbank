@@ -266,12 +266,16 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
    * <strong>Manuelle Kuratierung:</strong> Fehlerhafte automatische Personen-Zuweisungen können durch Archivare umgehend korrigiert werden. Über den Ausschluss-Button (<em>„Nicht diese Person“</em>, <code>POST /faces/{face_id}/remove-from-cluster</code>) wird ein Gesicht mit einem Klick aus einem Personen-Cluster gelöst.<br />
    * <strong>Namens-Konsolidierung:</strong> Getrennte Cluster können per Cluster-Merge (<code>POST /faces/clusters/merge</code>) verschmolzen werden; alle Metadaten betroffener Archivbilder werden in Qdrant vollautomatisch synchronisiert.</li>
 <li><strong>Recht auf Löschung („Recht auf Vergessenwerden“, § 19 KDG / Art. 17 DSGVO):</strong><br />
-   * <strong>Punktgenaue API-Löschung:</strong> Über den Endpunkt <code>DELETE /images/record?path=...</code> können einzelne Bildvektoren und alle damit verknüpften Gesichtsvektoren sofort und unwiderruflich aus Qdrant entfernt werden.<br />
+   * <strong>Punktgenaue API-Löschung &amp; Revisionssicheres De-Accessioning:</strong> Über den Endpunkt <code>DELETE /images/record?path=...</code> können einzelne Bildvektoren und alle damit verknüpften Gesichtsvektoren sofort und unwiderruflich aus Qdrant entfernt werden.<br />
+   * <strong>OAIS-konforme Vorab-Sicherung:</strong> Das System sichert vor dem Löschen automatisch einen unveränderlichen Snapshot aller kryptographischen Hashes (SHA-256, SHA-512), Metadaten und die Rechtsgrundlage im Audit-Log (<code>record_deaccession_log</code>).<br />
    * <strong>Automatisches Pruning:</strong> Wird ein Bild aus dem Dateisystem entfernt, bereinigt der Befehl <code>indexer.py --prune</code> oder der Endpunkt <code>POST /api/system/prune</code> alle verwaisten Vektoreinträge aus der Datenbank.</li>
 <li><strong>Recht auf Einschränkung der Verarbeitung (§ 20 KDG):</strong><br />
    * Gezielter Ausschluss bestimmter Sammlungen oder Ordner von der Gesichtserkennung über <code>--skip-faces</code>.</li>
-<li><strong>Widerspruchsrecht (§ 23 KDG):</strong><br />
-   * Betroffene können der Verwendung ihrer Abbildung widersprechen. Das Archiv prüft den Ausgleich zwischen Schutzinteressen der Person und dem kirchlichen Dokumentationsauftrag.</li>
+<li><strong>Widerspruchsrecht &amp; Biometrie-Bereinigung (§ 23 KDG / Art. 21 DSGVO):</strong><br />
+   * Betroffene Personen können der biometrischen Erfassung widersprechen. Über den Endpunkt <code>POST /api/faces/clusters/{cluster_id}/purge-biometrics</code> werden sämtliche Gesichtsvektoren dieser Person aus Qdrant gelöscht (<code>face_count = 0</code>), während das historische Digitalisat zur Erfüllung des kirchlichen Dokumentationsauftrags erhalten bleibt.</li>
+<li><strong>Schutzfristen &amp; Sperrvermerke für lebende Personen (§ 29 KDG):</strong><br />
+   * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (<code>POST /faces/clusters/{id}/protection</code>) und Dokumentenebene (<code>POST /images/protection</code>) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt).<br />
+   * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) automatisch ausgefiltert; biometrische Vorschaubilder und IIIF-Zugriffe werden strikt mit HTTP 403 Forbidden blockiert.</li>
 </ol>
 <hr />
 <h2 id="5-technische-und-organisatorische-manahmen-tom-27-kdg-art-32-dsgvo">5. Technische und organisatorische Maßnahmen (TOM, § 27 KDG / Art. 32 DSGVO)</h2>
@@ -279,11 +283,11 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
 <li><strong>Zugangsbeschränkung &amp; Berechtigungskonzept (RBAC):</strong> Das System ist für den internen Einsatz konzipiert; kein offener, unauthentifizierter Zugang aus dem öffentlichen Internet. Rollentrennung in <code>viewer</code> (Lesesaal), <code>curator</code> (Archivar) und <code>admin</code> (IT-Leitung).</li>
 <li><strong>Kryptografische Passwort- &amp; Session-Sicherheit:</strong> Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (<code>app/core/auth.py</code>), HttpOnly- und SameSite-geschützte Session-Cookies zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.</li>
 <li><strong>Sicherheit der Pfade &amp; Sandboxing:</strong> Striktes Verbot von Pfad-Traversierungen (<code>../</code>); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von <code>validate_safe_image_path</code> abgewiesen.</li>
-<li><strong>Schreibschutz für Master-Scans:</strong> Das System greift ausschließlich lesend auf die Originalscans zu. Bildverbesserungen, Drehungen und Kacheln erfolgen im flüchtigen Cache oder in der SQLite-Datenbank.</li>
+<li><strong>WORM-Schreibschutz für Master-Scans (<code>ARCHIVE_READ_ONLY_MASTERS = True</code>):</strong> Das System greift strikt lesend auf die Originalscans zu. Destruktive Modifikationen sind verboten; Bildoptimierungen, Kacheln und Drehungen erfolgen rein mathematisch (virtuell) ohne Bitstream-Änderung.</li>
 <li><strong>CORS-Einschränkung:</strong> Das Backend beschränkt Web-Aufrufe strikt auf die in <code>CORS_ORIGINS</code> definierten Domains.</li>
 <li><strong>Sichere Hash-Speicherung im Cache:</strong> Temporäre Bild-Thumbnails werden unter MD5-Hash-Namen abgelegt, um Rückschlüsse im Cache zu minimieren.</li>
 <li><strong>Kuratierte Namensvergabe:</strong> Klarnamen werden nicht automatisiert zugewiesen, sondern bedürfen der manuellen Verifikation durch das Archivpersonal.</li>
-<li><strong>Ressourcenbegrenzung:</strong> Qdrant-Speicherlimit (16 GB), Decompression-Bomb-Schutz (bis 500 MP) und periodischer Garbage-Collection-Flush verhindern Server-Instabilitäten.</li>
+<li><strong>Ressourcen- &amp; DoS-Begrenzung:</strong> Qdrant-Speicherlimit (16 GB), DecompressionBomb-Schutz (max. 400 MP via <code>MAX_IMAGE_PIXELS</code>) und periodischer Garbage-Collection-Flush verhindern Server-Instabilitäten.</li>
 </ul>
 <hr />
 <h2 id="6-rollenmodell-schutz-des-lesesaals-11-kdg">6. Rollenmodell &amp; Schutz des Lesesaals (§ 11 KDG)</h2>
@@ -291,22 +295,25 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
 <ul>
 <li><strong>Lesesaal-Modus (<code>viewer</code>):</strong></li>
 <li>Ermöglicht Archivbesuchern und Gastforschern die Recherche nach freiem Text, Schlagwörtern, Signaturen und Datierungen.</li>
-<li><strong>Biometrie-Schutz:</strong> Unbestätigte Gesichtscluster, biometrische Vektoren und Bearbeitungsmasken sind für Lesesaal-Konten gesperrt.</li>
+<li><strong>Biometrie- &amp; Schutzfristen-Schutz:</strong> Unbestätigte Gesichtscluster, biometrische Vektoren und durch § 29 KDG gesperrte Personen sind für Lesesaal-Konten unsichtbar.</li>
 <li>Schreibzugriffe (Metadaten-Speicherung, OCR-Korrektur, Benutzerverwaltung) werden über HTTP 403 Forbidden unterbunden.</li>
 <li><strong>Kuratoren-Modus (<code>curator</code>):</strong></li>
-<li>Fachpersonal des Archivs darf Metadaten erfassen, OCR/HTR-Texte korrigieren, Normdaten anreichern und verifizierte Personennamen zuweisen.</li>
+<li>Fachpersonal des Archivs darf Metadaten erfassen, OCR/HTR-Texte korrigieren, Normdaten anreichern, verifizierte Personennamen zuweisen und Schutzfristen verhängen.</li>
 <li><strong>Administrator-Modus (<code>admin</code>):</strong></li>
-<li>Vorbehalten für IT und Archivleitung: Durchführung von Massen-Imports, Fixity-Unversehrtheitsprüfungen, System-Pruning und Benutzerverwaltung.</li>
+<li>Vorbehalten für IT und Archivleitung: Durchführung von Massen-Imports, Fixity-Unversehrtheitsprüfungen, System-Pruning, biometrische Purges und Benutzerverwaltung.</li>
 </ul>
 <hr />
-<h2 id="7-revisionssicherheit-audit-trail-fixity-monitoring-iso-14721-oais">7. Revisionssicherheit, Audit-Trail &amp; Fixity-Monitoring (ISO 14721 OAIS)</h2>
+<h2 id="7-revisionssicherheit-audit-trail-fixity-monitoring-iso-14721-oais-din-31644">7. Revisionssicherheit, Audit-Trail &amp; Fixity-Monitoring (ISO 14721 OAIS / DIN 31644)</h2>
 <ol>
-<li><strong>Revisionssicheres Audit-Logging:</strong><br />
-   Sicherheitsrelevante Ereignisse (Löschen von Einträgen, Änderungen an Benutzerkonten, Integritätsabweichungen) werden im SQLite-Audit-Log (<code>audit_logs</code>) unveränderlich mit Zeitstempel und Benutzeridentität protokolliert.</li>
-<li><strong>Kontinuierlicher Bitrot-Wächter (<code>FixityService</code>):</strong><br />
-   Schützt vor schleichender Datenkorruption auf Archivspeichern durch periodischen Abgleich kryptografischer SHA-256 Prüfsummen.</li>
+<li><strong>Revisionssicheres Audit-Logging &amp; Behörden-Export:</strong><br />
+   Sicherheits- und datenschutzrelevante Ereignisse (Löschen von Einträgen nach § 19 KDG, Biometrie-Purges nach § 23 KDG, Festlegung von Schutzfristen nach § 29 KDG, Integritätsabweichungen) werden im SQLite-Audit-Log (<code>audit_log</code>) unveränderlich mit Zeitstempel und Benutzeridentität protokolliert.<br />
+   Über den Endpunkt <code>GET /system/audit-log/export</code> kann das Protokoll jederzeit als <strong>JSON</strong> oder <strong>CSV</strong> für Datenschutzprüfungen heruntergeladen werden.</li>
+<li><strong>Duale Checksummen nach Nestor / DIN 31644:</strong><br />
+   Zur Vorbeugung von Bit-Rot und zur kryptografischen Beweissicherung werden alle Archivmaster synchron mit <strong>SHA-256</strong> und <strong>SHA-512</strong> in einem speicherschonenden I/O-Pass verifiziert.</li>
+<li><strong>Autonomer Fixity-Heartbeat-Scheduler (<code>FixityService</code>):</strong><br />
+   Überwacht kontinuierlich im Hintergrund (<code>FIXITY_AUTO_AUDIT_INTERVAL_HOURS</code>) die Datenintegrität großer Bestände mittels performantem Transaktions-Batching.</li>
 <li><strong>Standardkonformer PREMIS 3.0 Export:</strong><br />
-   Ermöglicht den Nachweis der langfristigen Unversehrtheit und Authentizität digitaler Archivbestände gegenüber Aufsichtsbehörden und übergeordneten Trägern.</li>
+   Ermöglicht den lückenlosen Nachweis der langfristigen Unversehrtheit und Authentizität digitaler Archivbestände nach ISO 14721 gegenüber staatlichen und kirchlichen Aufsichtsbehörden.</li>
 </ol>
     </article>
     <footer>

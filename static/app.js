@@ -118,6 +118,8 @@ function switchTab(tab) {
     loadRegisteredFolders();
     checkIndexingProgress();
     loadImportBatches();
+    loadIngestErrors();
+    loadSystemBackups();
   }
   syncSearchStateToUrl();
 }
@@ -280,6 +282,13 @@ async function initFacets() {
         .join('');
     }
 
+    const diocesesDatalist = document.getElementById('facet-dioceses-datalist');
+    if (diocesesDatalist && facetsData.dioceses) {
+      diocesesDatalist.innerHTML = facetsData.dioceses
+        .map(d => `<option value="${escapeHtml(d)}"></option>`)
+        .join('');
+    }
+
     if (facetsData.years) {
       const minYear = facetsData.years.min || 1860;
       const maxYear = facetsData.years.max || 2026;
@@ -415,7 +424,9 @@ function isAnyFacetActive() {
   const yTo = document.getElementById('facet-year-to')?.value.trim();
   const creator = document.getElementById('facet-creator-input')?.value.trim();
   const sig = document.getElementById('facet-signature-input')?.value.trim();
-  return !!(yFrom || yTo || currentActiveEpoch || creator || sig);
+  const diocese = document.getElementById('facet-diocese-input')?.value.trim();
+  const bType = document.getElementById('facet-building-type-select')?.value.trim();
+  return !!(yFrom || yTo || currentActiveEpoch || creator || sig || diocese || bType);
 }
 
 function handleFacetChanged() {
@@ -452,6 +463,10 @@ function handleFacetChanged() {
       if (creator) parts.push(`Fotograf: "${creator}"`);
       const sig = document.getElementById('facet-signature-input')?.value.trim();
       if (sig) parts.push(`Signatur: "${sig}"`);
+      const diocese = document.getElementById('facet-diocese-input')?.value.trim();
+      if (diocese) parts.push(`Bistum: "${diocese}"`);
+      const bType = document.getElementById('facet-building-type-select')?.value.trim();
+      if (bType) parts.push(`Baukörper: "${bType}"`);
       statusText.textContent = 'Aktiv: ' + parts.join(', ');
     }
   }
@@ -463,12 +478,16 @@ function resetAllFacets(triggerSearch = false) {
   const toInput = document.getElementById('facet-year-to');
   const creatorInput = document.getElementById('facet-creator-input');
   const sigInput = document.getElementById('facet-signature-input');
+  const dioceseInput = document.getElementById('facet-diocese-input');
+  const bTypeSelect = document.getElementById('facet-building-type-select');
   const slider = document.getElementById('facet-range-slider');
 
   if (fromInput) fromInput.value = '';
   if (toInput) toInput.value = '';
   if (creatorInput) creatorInput.value = '';
   if (sigInput) sigInput.value = '';
+  if (dioceseInput) dioceseInput.value = '';
+  if (bTypeSelect) bTypeSelect.value = '';
   if (slider && facetsData && facetsData.years) slider.value = facetsData.years.min;
 
   updateEpochChipsHighlight();
@@ -505,6 +524,22 @@ function clearSignatureFacet(e) {
   if (e) e.stopPropagation();
   const sigInput = document.getElementById('facet-signature-input');
   if (sigInput) sigInput.value = '';
+  handleFacetChanged();
+  executeSearch(currentSearchQuery, currentSearchLimit);
+}
+
+function clearDioceseFacet(e) {
+  if (e) e.stopPropagation();
+  const dioceseInput = document.getElementById('facet-diocese-input');
+  if (dioceseInput) dioceseInput.value = '';
+  handleFacetChanged();
+  executeSearch(currentSearchQuery, currentSearchLimit);
+}
+
+function clearBuildingTypeFacet(e) {
+  if (e) e.stopPropagation();
+  const bTypeSelect = document.getElementById('facet-building-type-select');
+  if (bTypeSelect) bTypeSelect.value = '';
   handleFacetChanged();
   executeSearch(currentSearchQuery, currentSearchLimit);
 }
@@ -587,6 +622,12 @@ async function executeSearch(query, limit = 24) {
     const signatureVal = document.getElementById('facet-signature-input')?.value.trim();
     if (signatureVal) url += `&signature=${encodeURIComponent(signatureVal)}`;
 
+    const dioceseVal = document.getElementById('facet-diocese-input')?.value.trim();
+    if (dioceseVal) url += `&diocese=${encodeURIComponent(dioceseVal)}`;
+
+    const bTypeVal = document.getElementById('facet-building-type-select')?.value.trim();
+    if (bTypeVal) url += `&building_type=${encodeURIComponent(bTypeVal)}`;
+
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Fehler bei der Suche (${res.status})`);
     const data = await res.json();
@@ -626,9 +667,14 @@ async function executeSearch(query, limit = 24) {
     }
 
     const addAllBtn = document.getElementById('add-all-results-to-lightbox-btn');
+    const selectAllBtn = document.getElementById('select-all-results-btn');
     if (addAllBtn) {
       if (data.length > 0) addAllBtn.classList.remove('hidden');
       else addAllBtn.classList.add('hidden');
+    }
+    if (selectAllBtn) {
+      if (data.length > 0) selectAllBtn.classList.remove('hidden');
+      else selectAllBtn.classList.add('hidden');
     }
 
     if (data.length === 0) {
@@ -731,6 +777,28 @@ function updateSearchFilterPills() {
     `;
   }
 
+  const dioceseVal = document.getElementById('facet-diocese-input')?.value.trim();
+  if (dioceseVal) {
+    html += `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm">
+        <span>🏛️ ${escapeHtml(dioceseVal)}</span>
+        <button type="button" onclick="clearDioceseFacet(event)" class="text-emerald-400 hover:text-white font-bold transition ml-0.5" title="Bistums-Filter entfernen">✕</button>
+      </span>
+    `;
+  }
+
+  const bTypeVal = document.getElementById('facet-building-type-select')?.value.trim();
+  if (bTypeVal) {
+    const bTypeSelect = document.getElementById('facet-building-type-select');
+    const bTypeLabel = bTypeSelect?.selectedOptions[0]?.text || bTypeVal;
+    html += `
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-xs font-medium bg-teal-500/20 text-teal-300 border border-teal-500/40 shadow-sm">
+        <span>⛪ ${escapeHtml(bTypeLabel)}</span>
+        <button type="button" onclick="clearBuildingTypeFacet(event)" class="text-teal-400 hover:text-white font-bold transition ml-0.5" title="Baukörper-Filter entfernen">✕</button>
+      </span>
+    `;
+  }
+
   container.innerHTML = html;
 }
 
@@ -812,6 +880,12 @@ async function loadMoreSearchResults() {
 
     const signatureVal = document.getElementById('facet-signature-input')?.value.trim();
     if (signatureVal) url += `&signature=${encodeURIComponent(signatureVal)}`;
+
+    const dioceseVal = document.getElementById('facet-diocese-input')?.value.trim();
+    if (dioceseVal) url += `&diocese=${encodeURIComponent(dioceseVal)}`;
+
+    const bTypeVal = document.getElementById('facet-building-type-select')?.value.trim();
+    if (bTypeVal) url += `&building_type=${encodeURIComponent(bTypeVal)}`;
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Fehler beim Nachladen (${res.status})`);
     const newData = await res.json();
@@ -850,7 +924,9 @@ function renderSearchResults(items, container) {
     const card = document.createElement('div');
     const isStack = !!item.is_stack && (item.variants_count > 0);
     const stackClass = isStack ? ' stack-card' : '';
-    card.className = `group bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden shadow-lg transition-all hover:shadow-xl hover:-translate-y-0.5 cursor-pointer flex flex-col${stackClass}`;
+    const isSel = typeof isItemSelected === 'function' && isItemSelected(item.file_path);
+    const selClass = isSel ? ' ring-2 ring-amber-500 bg-amber-500/5' : '';
+    card.className = `group bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-xl overflow-hidden shadow-lg transition-all hover:shadow-xl hover:-translate-y-0.5 cursor-pointer flex flex-col${stackClass}${selClass}`;
     
     // Score als Prozent
     const scorePct = Math.round(item.score * 100);
@@ -933,9 +1009,19 @@ function renderSearchResults(items, container) {
         >
         ${stackBadgeHtml}
         ${matchTypeBadgeHtml}
-        <span class="absolute top-2 right-2 px-2 py-0.5 rounded text-[11px] font-mono font-medium border ${scoreColor} backdrop-blur-md">
+        <span class="absolute top-2 right-10 px-2 py-0.5 rounded text-[11px] font-mono font-medium border ${scoreColor} backdrop-blur-md">
           ${scorePct}% Score
         </span>
+        <!-- Mehrfachauswahl Checkbox oben rechts -->
+        <button
+          type="button"
+          data-path="${escapeHtml(item.file_path)}"
+          onclick="event.stopPropagation(); toggleItemSelection('${escapeHtml(item.file_path).replace(/'/g, "\\'")}', null, this)"
+          class="selection-checkbox-btn absolute top-2 right-2 p-1.5 rounded-lg border text-xs transition-all shadow-md backdrop-blur-sm z-30 ${typeof isItemSelected === 'function' && isItemSelected(item.file_path) ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold opacity-100 cursor-pointer' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-slate-800 cursor-pointer'}"
+          title="${typeof isItemSelected === 'function' && isItemSelected(item.file_path) ? 'Markierung aufheben' : 'Für Mehrfachauswahl markieren'}"
+        >
+          <span>${typeof isItemSelected === 'function' && isItemSelected(item.file_path) ? '✓' : '☐'}</span>
+        </button>
         <!-- Leuchttisch Pin Button unten links -->
         <button
           type="button"
@@ -1705,6 +1791,48 @@ async function syncClusterLabels() {
   }
 }
 
+function renderClusterRevisionInfo(cluster) {
+  const container = document.getElementById('cd-revision-info');
+  const badge = document.getElementById('cd-curation-badge');
+  const text = document.getElementById('cd-curation-text');
+  if (!container || !badge || !text) return;
+
+  const status = cluster.curation_status || (cluster.label ? 'VERIFIED' : 'KI_AUTO');
+  container.classList.remove('hidden');
+
+  if (status === 'VERIFIED') {
+    badge.className = 'px-1.5 py-0.5 rounded font-medium text-[10px] tracking-wider uppercase bg-emerald-500/15 border border-emerald-500/30 text-emerald-400';
+    badge.textContent = 'VERIFIED';
+  } else if (status === 'REJECTED') {
+    badge.className = 'px-1.5 py-0.5 rounded font-medium text-[10px] tracking-wider uppercase bg-rose-500/15 border border-rose-500/30 text-rose-400';
+    badge.textContent = 'REJECTED';
+  } else {
+    badge.className = 'px-1.5 py-0.5 rounded font-medium text-[10px] tracking-wider uppercase bg-sky-500/15 border border-sky-500/30 text-sky-400';
+    badge.textContent = 'KI_AUTO';
+  }
+
+  let infoParts = [];
+  if (cluster.labeled_at) {
+    try {
+      const dt = new Date(cluster.labeled_at);
+      infoParts.push(`Geprüft: ${dt.toLocaleDateString('de-DE')} ${dt.toLocaleTimeString('de-DE', {hour: '2-digit', minute:'2-digit'})}`);
+    } catch (_) {
+      infoParts.push(`Geprüft: ${cluster.labeled_at}`);
+    }
+  }
+  if (cluster.labeled_by) {
+    infoParts.push(`von ${escapeHtml(cluster.labeled_by)}`);
+  }
+  if (cluster.previous_labels && cluster.previous_labels.length > 0) {
+    const prevArr = Array.isArray(cluster.previous_labels) ? cluster.previous_labels : [cluster.previous_labels];
+    const prevStr = prevArr.filter(p => p && p !== cluster.label).slice(-3).map(p => escapeHtml(p)).join(', ');
+    if (prevStr) {
+      infoParts.push(`<span class="text-slate-500">(früher: ${prevStr})</span>`);
+    }
+  }
+  text.innerHTML = infoParts.join(' · ');
+}
+
 async function openClusterDetail(cluster) {
   const mySeq = ++clusterDetailSeq;
   activeCluster = cluster;
@@ -1747,25 +1875,29 @@ async function openClusterDetail(cluster) {
     </div>
   `;
 
-  if (!cluster.faces || cluster.faces.length === 0) {
-    try {
-      const res = await fetch(`/faces/clusters/${encodeURIComponent(cluster.cluster_id)}`);
-      if (res.ok) {
-        const details = await res.json();
-        cluster.faces = details.faces || [];
-        if (details.label) cluster.label = details.label;
-      }
-    } catch (err) {
-      console.error('Fehler beim Laden der Cluster-Details:', err);
-      if (mySeq === clusterDetailSeq) {
-        showToast(`Fehler beim Laden der Bilder: ${err.message}`, true);
-      }
+  try {
+    const res = await fetch(`/faces/clusters/${encodeURIComponent(cluster.cluster_id)}`);
+    if (res.ok) {
+      const details = await res.json();
+      cluster.faces = details.faces || cluster.faces || [];
+      if (details.label) cluster.label = details.label;
+      cluster.labeled_at = details.labeled_at;
+      cluster.labeled_by = details.labeled_by;
+      cluster.previous_labels = details.previous_labels;
+      cluster.curation_status = details.curation_status;
+    }
+  } catch (err) {
+    console.error('Fehler beim Laden der Cluster-Details:', err);
+    if (mySeq === clusterDetailSeq) {
+      showToast(`Fehler beim Laden der Bilder: ${err.message}`, true);
     }
   }
 
   // Inzwischen wurde ein anderes Cluster geöffnet (oder die Ansicht geschlossen):
   // Diese veraltete Antwort darf das Bildergitter nicht mehr überschreiben.
   if (mySeq !== clusterDetailSeq || activeCluster !== cluster) return;
+
+  renderClusterRevisionInfo(cluster);
 
   imagesGrid.innerHTML = '';
 
@@ -2098,13 +2230,24 @@ async function handleClusterLabelSubmit(e) {
     const data = await res.json();
 
     // 1. In-Memory Active Cluster aktualisieren
+    if (activeCluster.label && activeCluster.label !== label) {
+      activeCluster.previous_labels = activeCluster.previous_labels || [];
+      if (!activeCluster.previous_labels.includes(activeCluster.label)) {
+        activeCluster.previous_labels.push(activeCluster.label);
+      }
+    }
     activeCluster.label = label;
+    activeCluster.curation_status = 'VERIFIED';
+    activeCluster.labeled_at = new Date().toISOString();
+    activeCluster.labeled_by = data.labeled_by || 'curator';
+    renderClusterRevisionInfo(activeCluster);
 
     // 2. Normalisierter Abgleich in allLoadedClusters
     const normActiveId = normalizeClusterId(activeCluster.cluster_id);
     const target = allLoadedClusters.find(c => normalizeClusterId(c.cluster_id) === normActiveId);
     if (target) {
       target.label = label;
+      target.curation_status = 'VERIFIED';
     }
 
     // 3. Header im Detail-View sofort anpassen
@@ -2787,6 +2930,16 @@ async function openImageModal(filePath, fileName, cacheBuster = null, targetFace
       }
 
       metaContainer.innerHTML = metaHtml;
+    }
+
+    // Georeferenzierung & Sakrales Kataster (Kapitel 18)
+    if (window.populateModalGeoreference) {
+      window.populateModalGeoreference(data.metadata || {});
+    }
+
+    // Konservatorische Zustandsdokumentation & ICOM-Schadenskartierung (Kapitel 17)
+    if (window.populateModalConservation) {
+      window.populateModalConservation(filePath, data.metadata || {});
     }
 
     facesList.innerHTML = '';
@@ -3778,9 +3931,14 @@ async function searchSimilarImages(filePath) {
     resultsQuery.textContent = `Referenz: "${filePath.split('/').pop()}"`;
 
     const addAllBtn = document.getElementById('add-all-results-to-lightbox-btn');
+    const selectAllBtn = document.getElementById('select-all-results-btn');
     if (addAllBtn) {
       if (currentSearchResults.length > 0) addAllBtn.classList.remove('hidden');
       else addAllBtn.classList.add('hidden');
+    }
+    if (selectAllBtn) {
+      if (currentSearchResults.length > 0) selectAllBtn.classList.remove('hidden');
+      else selectAllBtn.classList.add('hidden');
     }
 
     if (currentSearchResults.length === 0) {
@@ -4033,9 +4191,14 @@ async function searchByCrop(filePath, cropBox, fileName) {
     resultsQuery.textContent = `Ausschnitt aus "${displayName}" (${pctW}% × ${pctH}%)`;
 
     const addAllBtn = document.getElementById('add-all-results-to-lightbox-btn');
+    const selectAllBtn = document.getElementById('select-all-results-btn');
     if (addAllBtn) {
       if (currentSearchResults.length > 0) addAllBtn.classList.remove('hidden');
       else addAllBtn.classList.add('hidden');
+    }
+    if (selectAllBtn) {
+      if (currentSearchResults.length > 0) selectAllBtn.classList.remove('hidden');
+      else selectAllBtn.classList.add('hidden');
     }
 
     if (currentSearchResults.length === 0) {
@@ -4287,6 +4450,12 @@ function syncSearchStateToUrl() {
   const sig = document.getElementById('facet-signature-input')?.value.trim();
   if (sig) params.set('signature', sig);
 
+  const diocese = document.getElementById('facet-diocese-input')?.value.trim();
+  if (diocese) params.set('diocese', diocese);
+
+  const bType = document.getElementById('facet-building-type-select')?.value.trim();
+  if (bType) params.set('building_type', bType);
+
   const stackToggle = document.getElementById('search-stack-variants');
   if (stackToggle && !stackToggle.checked) params.set('stack', 'false');
 
@@ -4313,6 +4482,8 @@ function restoreStateFromUrl() {
   const epoch = urlParams.get('epoch');
   const creator = urlParams.get('creator');
   const signature = urlParams.get('signature');
+  const diocese = urlParams.get('diocese');
+  const buildingType = urlParams.get('building_type');
   const stack = urlParams.get('stack');
 
   let hasSearchTrigger = false;
@@ -4339,7 +4510,7 @@ function restoreStateFromUrl() {
     const chk = document.getElementById('search-stack-variants');
     if (chk) chk.checked = false;
   }
-  if (from || to || epoch || creator || signature) {
+  if (from || to || epoch || creator || signature || diocese || buildingType) {
     const panel = document.getElementById('search-facets-panel');
     if (panel) panel.classList.remove('hidden');
     if (from) {
@@ -4360,6 +4531,14 @@ function restoreStateFromUrl() {
     if (signature) {
       const el = document.getElementById('facet-signature-input');
       if (el) el.value = signature;
+    }
+    if (diocese) {
+      const el = document.getElementById('facet-diocese-input');
+      if (el) el.value = diocese;
+    }
+    if (buildingType) {
+      const el = document.getElementById('facet-building-type-select');
+      if (el) el.value = buildingType;
     }
     handleFacetChanged();
     hasSearchTrigger = true;
@@ -9573,5 +9752,288 @@ window.checkGlobalFixityStatus = checkGlobalFixityStatus;
 window.openFixityAuditModal = openFixityAuditModal;
 window.closeFixityAuditModal = closeFixityAuditModal;
 window.triggerFixityAudit = triggerFixityAudit;
+
+// ================= Reject-Dashboard & Fehlerprotokoll (Kapitel 12) =================
+
+let rejectFilterUnresolvedOnly = true;
+
+async function loadIngestErrors() {
+  const tbody = document.getElementById('ingest-errors-tbody');
+  const badge = document.getElementById('ingest-errors-badge');
+
+  try {
+    const res = await fetch(`/api/archive/ingest-errors?unresolved_only=${rejectFilterUnresolvedOnly}&limit=100`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const errors = data.errors || [];
+    const unresCount = data.total_unresolved || 0;
+
+    if (badge) {
+      if (unresCount === 0) {
+        badge.textContent = '0 Fehler';
+        badge.className = 'px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono text-xs font-bold';
+      } else {
+        badge.textContent = `${unresCount} ungelöst`;
+        badge.className = 'px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-mono text-xs font-bold';
+      }
+    }
+
+    renderIngestErrors(errors);
+  } catch (err) {
+    console.error('Fehler beim Laden des Ingest-Fehlerprotokolls:', err);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-4 text-center text-rose-400 font-sans">Fehler beim Laden: ${escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+}
+
+function toggleRejectFilter(unresolvedOnly) {
+  rejectFilterUnresolvedOnly = unresolvedOnly;
+  const unresBtn = document.getElementById('reject-filter-unresolved-btn');
+  const allBtn = document.getElementById('reject-filter-all-btn');
+
+  if (unresBtn && allBtn) {
+    if (unresolvedOnly) {
+      unresBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 transition cursor-pointer';
+      allBtn.className = 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition cursor-pointer';
+    } else {
+      unresBtn.className = 'px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition cursor-pointer';
+      allBtn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 transition cursor-pointer';
+    }
+  }
+
+  loadIngestErrors();
+}
+
+function renderIngestErrors(errors) {
+  const tbody = document.getElementById('ingest-errors-tbody');
+  if (!tbody) return;
+
+  if (!errors || errors.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="5" class="px-4 py-8 text-center text-slate-500 font-sans">
+          ${rejectFilterUnresolvedOnly ? 'Keine ungelösten Einlesefehler vorhanden • Alle Archivalien fehlerfrei verarbeitet ✓' : 'Keine Fehlereinträge im Protokoll vorhanden.'}
+        </td>
+      </tr>`;
+    return;
+  }
+
+  tbody.innerHTML = errors.map(err => {
+    const isResolved = Boolean(err.resolved);
+    const dateFormatted = err.occurred_at ? err.occurred_at.replace('T', ' ').substring(0, 16) : '-';
+
+    let typeBadge = '<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 text-[10px]">Unbekannt</span>';
+    if (err.error_type === 'PermissionDenied') {
+      typeBadge = '<span class="px-2 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-700/50 text-[10px]">🔒 Keine Rechte</span>';
+    } else if (err.error_type === 'DecompressionBomb') {
+      typeBadge = '<span class="px-2 py-0.5 rounded bg-rose-950/70 text-rose-300 border border-rose-700/50 text-[10px]">💣 Bild zu groß</span>';
+    } else if (err.error_type === 'CorruptImage' || err.error_type === 'CorruptOrUnsupported') {
+      typeBadge = '<span class="px-2 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50 text-[10px]">💥 Datei beschädigt</span>';
+    } else {
+      typeBadge = `<span class="px-2 py-0.5 rounded bg-slate-800 text-amber-300 border border-slate-700 text-[10px]">${escapeHtml(err.error_type || 'Fehler')}</span>`;
+    }
+
+    const statusBadge = isResolved
+      ? '<span class="px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] ml-1.5">✓ Gelöst</span>'
+      : '<span class="px-1.5 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800 text-[10px] ml-1.5">● Offen</span>';
+
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="px-4 py-3 align-top whitespace-nowrap">
+          <div class="flex items-center">
+            ${typeBadge}
+            ${statusBadge}
+          </div>
+        </td>
+        <td class="px-4 py-3 align-top">
+          <div class="font-semibold text-slate-200 text-xs">${escapeHtml(err.file_name)}</div>
+          <div class="text-[11px] text-slate-500 font-mono truncate max-w-xs sm:max-w-md" title="${escapeHtml(err.file_path)}">
+            ${escapeHtml(err.file_path)}
+          </div>
+        </td>
+        <td class="px-4 py-3 align-top">
+          <div class="text-xs text-rose-300 font-sans max-w-sm sm:max-w-md break-words">
+            ${escapeHtml(err.error_message)}
+          </div>
+        </td>
+        <td class="px-4 py-3 align-top text-slate-400 text-[11px] whitespace-nowrap">
+          ${escapeHtml(dateFormatted)}
+        </td>
+        <td class="px-4 py-3 align-top text-right whitespace-nowrap">
+          <div class="flex items-center justify-end gap-1.5">
+            ${!isResolved ? `
+              <button type="button" onclick="retryIngestError(${err.id})"
+                class="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-semibold transition cursor-pointer flex items-center gap-1"
+                title="Versucht die Bildverarbeitung für diese Datei erneut auszuführen">
+                <span>🔄</span>
+                <span>Wiederholen</span>
+              </button>
+              <button type="button" onclick="resolveIngestError(${err.id})"
+                class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-emerald-400 border border-slate-700 text-xs transition cursor-pointer"
+                title="Fehlereintrag manuell als gelöst markieren">
+                <span>✓</span>
+              </button>
+            ` : `
+              <span class="text-slate-500 text-xs font-sans italic">Behoben</span>
+            `}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function retryIngestError(errorId) {
+  try {
+    showToast('Versuche Bilddatei erneut zu indexieren...', false);
+    const res = await fetch(`/api/archive/ingest-errors/${errorId}/retry`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    showToast(data.message || 'Bilddatei erfolgreich nachindexiert!', false);
+    await loadIngestErrors();
+  } catch (err) {
+    console.error('Fehler beim Wiederholen:', err);
+    showToast(`Wiederholung fehlgeschlagen: ${err.message}`, true);
+  }
+}
+
+async function resolveIngestError(errorId) {
+  try {
+    const res = await fetch(`/api/archive/ingest-errors/${errorId}/resolve`, { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    showToast('Eintrag als gelöst markiert.', false);
+    await loadIngestErrors();
+  } catch (err) {
+    showToast(`Fehler: ${err.message}`, true);
+  }
+}
+
+async function clearResolvedIngestErrors() {
+  try {
+    const res = await fetch('/api/archive/ingest-errors/resolved', { method: 'DELETE' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    showToast(`${data.cleared_count || 0} gelöste Fehlereinträge aufgeräumt.`, false);
+    await loadIngestErrors();
+  } catch (err) {
+    showToast(`Fehler: ${err.message}`, true);
+  }
+}
+
+
+// ================= Datensicherheit & Online-Snapshots (Kapitel 29) =================
+
+async function loadSystemBackups() {
+  const tbody = document.getElementById('system-backups-tbody');
+  const badge = document.getElementById('backups-total-badge');
+  const statLast = document.getElementById('backup-stat-last-time');
+  const statCount = document.getElementById('backup-stat-count');
+  const statSize = document.getElementById('backup-stat-size');
+
+  try {
+    const res = await fetch('/api/system/backups');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const backups = data.backups || [];
+    const stats = data.stats || {};
+
+    if (badge) badge.textContent = `${backups.length} ${backups.length === 1 ? 'Snapshot' : 'Snapshots'}`;
+    if (statCount) statCount.textContent = backups.length;
+    if (statSize) statSize.textContent = stats.total_size_human || '0 B';
+    if (statLast) {
+      if (stats.last_backup_at) {
+        statLast.textContent = stats.last_backup_at.replace('T', ' ').substring(0, 16);
+      } else {
+        statLast.textContent = 'Noch keine Sicherung';
+      }
+    }
+
+    renderSystemBackups(backups);
+  } catch (err) {
+    console.error('Fehler beim Laden der System-Backups:', err);
+    if (tbody) {
+      tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-4 text-center text-rose-400 font-sans">Fehler beim Laden: ${escapeHtml(err.message)}</td></tr>`;
+    }
+  }
+}
+
+function renderSystemBackups(backups) {
+  const tbody = document.getElementById('system-backups-tbody');
+  if (!tbody) return;
+
+  if (!backups || backups.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="4" class="px-4 py-8 text-center text-slate-500 font-sans">
+          Noch keine Snapshots vorhanden. Klicken Sie oben auf „Jetzt Snapshot erstellen“, um eine atomare Sicherung zu initiieren.
+        </td>
+      </tr>`;
+    return;
+  }
+
+  tbody.innerHTML = backups.map(b => {
+    const dateFormatted = b.created_at ? b.created_at.replace('T', ' ').substring(0, 16) : '-';
+    return `
+      <tr class="hover:bg-slate-800/40 transition">
+        <td class="px-4 py-3 align-middle font-mono font-semibold text-slate-200">
+          <div class="flex items-center gap-2">
+            <span>💾</span>
+            <span class="truncate max-w-xs sm:max-w-md">${escapeHtml(b.filename)}</span>
+          </div>
+        </td>
+        <td class="px-4 py-3 align-middle">
+          <span class="px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/50 text-[10px] font-mono">
+            SQLite WAL Snapshot
+          </span>
+        </td>
+        <td class="px-4 py-3 align-middle text-slate-400 text-xs">
+          ${escapeHtml(dateFormatted)}
+        </td>
+        <td class="px-4 py-3 align-middle text-right font-mono text-slate-300 text-xs">
+          ${escapeHtml(b.size_human)}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+async function triggerSystemBackup() {
+  const btn = document.getElementById('trigger-backup-btn');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="animate-spin inline-block">⏳</span> <span>Erstelle atomaren Snapshot...</span>';
+  }
+
+  try {
+    showToast('Erstelle atomaren SQLite- & Qdrant-Snapshot im laufenden Betrieb...', false);
+    const res = await fetch('/api/system/backup', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+
+    const sizeStr = data.sqlite ? data.sqlite.size_human : '';
+    showToast(`✓ Snapshot erfolgreich erstellt! (${sizeStr})`, false);
+    await loadSystemBackups();
+  } catch (err) {
+    console.error('Fehler bei Snapshot-Erstellung:', err);
+    showToast(`Backup fehlgeschlagen: ${err.message}`, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+// Window Bindings für HTML Event-Handler
+window.loadIngestErrors = loadIngestErrors;
+window.toggleRejectFilter = toggleRejectFilter;
+window.retryIngestError = retryIngestError;
+window.resolveIngestError = resolveIngestError;
+window.clearResolvedIngestErrors = clearResolvedIngestErrors;
+window.loadSystemBackups = loadSystemBackups;
+window.renderSystemBackups = renderSystemBackups;
+window.triggerSystemBackup = triggerSystemBackup;
 
 

@@ -129,6 +129,21 @@ class PremisService:
             fmt_name = ET.SubElement(fmt_des, f"{{{self.PREMIS_NS}}}formatName")
             fmt_name.text = mime_str
 
+            # Konservatorische Erhaltungsstufe (ICOM / DIN EN 16095)
+            pres_level_val = item.get("preservation_level")
+            if pres_level_val:
+                pres_elem = ET.SubElement(chars, f"{{{self.PREMIS_NS}}}preservationLevel")
+                p_type = ET.SubElement(pres_elem, f"{{{self.PREMIS_NS}}}preservationLevelType")
+                p_type.text = "ICOM-CC-Condition"
+                p_val = ET.SubElement(pres_elem, f"{{{self.PREMIS_NS}}}preservationLevelValue")
+                p_val.text = f"Stufe {pres_level_val}"
+                p_role = ET.SubElement(pres_elem, f"{{{self.PREMIS_NS}}}preservationLevelRole")
+                p_role.text = "physical condition assessment"
+                cond_notes = item.get("condition_notes")
+                if cond_notes:
+                    p_rat = ET.SubElement(pres_elem, f"{{{self.PREMIS_NS}}}preservationLevelRationale")
+                    p_rat.text = str(cond_notes)
+
             # Original Name & Storage
             orig_name = ET.SubElement(obj, f"{{{self.PREMIS_NS}}}originalName")
             orig_name.text = file_name

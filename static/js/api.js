@@ -83,5 +83,23 @@ export const api = {
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }),
+  patch: (url, body, options = {}) => apiFetch(url, {
+    ...options,
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }),
+  put: (url, body, options = {}) => apiFetch(url, {
+    ...options,
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  }),
   delete: (url, options = {}) => apiFetch(url, { ...options, method: 'DELETE' }),
 };

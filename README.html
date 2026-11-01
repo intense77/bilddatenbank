@@ -217,11 +217,20 @@
 <li>Offline-Normdatenbank der <strong>Gemeinsamen Normdatei (GND)</strong> und hierarchische <strong>Iconclass-Klassifikation</strong> für christliche Ikonographie.</li>
 <li>Zero-Shot-Tagging mit OpenCLIP und physikalische Trägererkennung (Albuminabzug/Sepia, Silbergelatine/SW, Cyanotypie, Carte de Visite).</li>
 <li><strong>Standardisierte AIS- &amp; Portalschnittstellen (EAD3 &amp; LIDO 1.1):</strong></li>
-<li>Standardkonformer <strong>EAD3-XML-Export</strong> nach ISAD(G) für das <em>Archivportal-D</em>, das <em>Bundesarchiv</em> und kommunale/kirchliche Archivsysteme (ACTApro, ScopeArchiv, Augias).</li>
-<li><strong>LIDO 1.1 XML-Export</strong> zur direkten Einlieferung von Kulturgütern an die <em>Deutsche Digitale Bibliothek (DDB)</em> und die europäische Plattform <em>Europeana</em>.</li>
-<li><strong>Bestandserhaltung &amp; Bitrot-Monitoring (OAIS / PREMIS 3.0):</strong></li>
-<li>Kontinuierlicher Hintergrund-Daemon (<code>FixityService</code>) zur Erkennung schleichender Datenkorruption auf Massenspeichern (Bitrot) mittels SHA-256 Prüfsummen.</li>
-<li>Revisionssicheres Audit-Logging und standardkonformer <strong>PREMIS 3.0 XML-Export</strong> (ISO 14721).</li>
+<li>Standardkonformer <strong>EAD3-XML-Export</strong> nach ISAD(G) inklusive ISO-8601 Datumsnormalisierung (<code>normal="YYYY-MM-DD"</code>) in <code>&lt;unitdate&gt;</code> für das <em>Archivportal-D</em>, das <em>Bundesarchiv</em> und kommunale/kirchliche Archivsysteme (ACTApro, ScopeArchiv, Augias).</li>
+<li><strong>LIDO 1.1 XML-Export</strong> zur direkten Einlieferung von Kulturgütern an die <em>Deutsche Digitale Bibliothek (DDB)</em> und die europäische Plattform <em>Europeana</em> – mit validem <code>&lt;lido:category&gt;</code> (CIDOC-CRM Concept <code>lido00099</code>) und vollständigem <code>&lt;lido:recordWrap&gt;</code>.</li>
+<li><strong>Bestandserhaltung, Duale Prüfsummen &amp; Bitrot-Monitoring (Nestor / DIN 31644 &amp; PREMIS 3.0):</strong></li>
+<li><strong>Redundante Dual-Checksummen (SHA-256 + SHA-512):</strong> Automatische Berechnung beider kryptographischer Hashes in einem einzigen 64-KB-I/O-Streaming-Pass ohne doppelten Festplatten-Overhead.</li>
+<li><strong>Autonomer Fixity-Heartbeat-Scheduler:</strong> Periodischer Hintergrund-Wächter (<code>FixityHeartbeatScheduler</code>) im FastAPI-Lifespan zur kontinuierlichen Integritätsüberprüfung großer Bestände mit performantem SQLite-Transaktions-Batching (50er-Chunks).</li>
+<li><strong>Revisionssicheres Audit-Logging &amp; PREMIS 3.0 Export (ISO 14721 OAIS):</strong> Standardkonformer XML-Export mit redundanten <code>&lt;premis:fixity&gt;</code>-Blöcken für SHA-256 und SHA-512.</li>
+<li><strong>WORM-Schutz für Master-Scans &amp; DecompressionBomb-Sicherheit:</strong></li>
+<li><strong>WORM-Richtlinie (<code>ARCHIVE_READ_ONLY_MASTERS = True</code>):</strong> Physische Masterscans sind gegen Überschreiben gesperrt; Drehungen und Bildoptimierungen erfolgen rein virtuell ohne Bitstream-Modifikation.</li>
+<li><strong>DecompressionBomb-Schutz:</strong> Begrenzung auf maximal 400 Megapixel (<code>MAX_IMAGE_PIXELS = 400_000_000</code>) schützt den Server vor Denial-of-Service-Angriffen.</li>
+<li><strong>KDG § 29 / DSGVO Schutzfristen &amp; Revisionssicheres De-Accessioning:</strong></li>
+<li><strong>Personen- &amp; Bild-Sperrvermerke:</strong> Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (<code>POST /faces/clusters/{id}/protection</code>) und Dokumentenebene (<code>POST /images/protection</code>). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) automatisch ausgefiltert; biometrische Porträts und IIIF-Zugriffe liefern HTTP 403 Forbidden.</li>
+<li><strong>Biometrisches Löschbegehren (§ 23 KDG / Art. 21 DSGVO):</strong> Endpunkt <code>POST /faces/clusters/{id}/purge-biometrics</code> entfernt alle Gesichtsvektoren aus Qdrant unter Erhalt des Originalarchivguts und protokolliert das Begehren.</li>
+<li><strong>Revisionssicheres De-Accessioning-Protokoll:</strong> Sichert vor jeder physischen Löschung unveränderlich die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.</li>
+<li><strong>Behördlicher Audit-Export (<code>GET /system/audit-log/export</code>):</strong> Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.</li>
 <li><strong>Personen-Kuratierung &amp; Hybride Freitextsuche:</strong></li>
 <li>Automatisches DBSCAN-Personen-Clustering mit Klarnamenzuweisung (<em>„Bischof Ulrich“</em>).</li>
 <li>Integrierte Kuratierungs-Werkzeuge: <strong>Cluster-Merge</strong> zum Zusammenführen getrennter Bestände und <strong>Cluster-Split / Ausschluss</strong> (<em>„Nicht diese Person“</em>) zum Entfernen falsch zugeordneter Porträts.</li>
@@ -230,9 +239,9 @@
 <li>Automatische Paar-Erkennung zusammengehöriger Vorder- und Rückseiten (<code>_r</code>/<code>_v</code>, <code>_recto</code>/<code>_verso</code>, <code>_vorderseite</code>/<code>_rueckseite</code>, <code>_front</code>/<code>_back</code>, <code>_a</code>/<code>_b</code>, <code>_01</code>/<code>_02</code>).</li>
 <li>Das Vorderseiten-Foto ist das visuelle Hauptobjekt; handschriftliche Notizen, Fotografenstempel und Datierungen der Rückseite werden als Primär-Metadaten verknüpft und in der Volltextsuche indexiert.</li>
 <li>Interaktiver 3D-Karten-Flip im Bild-Modal (Button <code>🔁 Rückseite</code> bzw. Taste <code>V</code> / <code>U</code>) zum nahtlosen Wenden zwischen Bildmotiv und Belegträger.</li>
-<li><strong>IIIF Image API 3.0 &amp; Deep Zoom:</strong></li>
-<li>Standardkonformer lokaler IIIF 3.0 Kacheldienst (<code>/iiif/{id}/...</code> und <code>/api/iiif/{id}/...</code>) mit SSD-Tile-Cache in <code>.cache/iiif_tiles/</code>.</li>
-<li>Flüssiges Hineinzoomen bis auf feinste Details (historische Glasplatten, Handschriften, Paramente) via lokalem OpenSeadragon-Viewer (100 % offline, datenschutzkonform).</li>
+<li><strong>IIIF Image &amp; Presentation API 3.0 mit Recto/Verso Sequenzen:</strong></li>
+<li>Standardkonformer lokaler IIIF 3.0 Kacheldienst (<code>/api/iiif/{id}/...</code>) mit SSD-Tile-Cache in <code>.cache/iiif_tiles/</code>.</li>
+<li><strong>IIIF Presentation 3.0 Manifeste (<code>GET /api/iiif/{id}/manifest.json</code>):</strong> Automatische 2-Canvas-Sequenzierung für zusammengehörige Vorder- und Rückseiten (Recto/Verso) mit integrierten ISAD(G)-Metadaten in der Manifest-Sidebar für Mirador, Universal Viewer und OpenSeadragon (100 % offline, KDG-schutzfristengeschützt).</li>
 <li><strong>Non-destruktive Bildoptimierung &amp; Verlustfreies Drehen:</strong></li>
 <li>Werkbank für non-destruktive Parameter (Helligkeit, Kontrast, Gamma, Schärfe, Negativ-Invertierung) mit interaktivem Vorher/Nachher Split-Slider.</li>
 <li>Verlustfreie 90°-Drehung historischer JPEGs (JPEG DCT ohne Neukompression).</li>
@@ -251,6 +260,37 @@
 <li><strong>Recht auf Vergessenwerden &amp; Synchronisation (Art. 17 DSGVO):</strong></li>
 <li>Integrierte Pruning-Funktion (<code>indexer.py --prune</code> bzw. <code>POST /api/system/prune</code>) zur Bereinigung gelöschter Bestände.</li>
 <li>Endpunkt zur punktgenauen Löschung einzelner Bild- und Gesichtsvektoren (<code>DELETE /images/record</code>).</li>
+<li><strong>Kuratoren-Kollektionen &amp; Virtuelle Ausstellungen:</strong></li>
+<li>Zusammenstellung thematischer Sammlungen (z. B. <em>„Kirchenbauten vor 1945“</em>, <em>„Porträtsammlung Bischof Sailer“</em>) mit Kuratorenhinweisen und Titelbild.</li>
+<li>Zuweisung per 1-Klick direkt über den Leuchttisch (<code>POST /api/archive/collections/{id}/items</code>) oder Freitextsuche.</li>
+<li>Export ganzer Kollektionen nach EAD3, LIDO 1.1, CSV-Findbuch oder PDF-Kontaktabzug.</li>
+<li><strong>Stapel-Metadaten-Katalogisierung &amp; Signatur-Sequenzierung:</strong></li>
+<li>Gleichzeitige Erschließung mehrerer ausgewählter Archivbilder über den modalen Stapel-Editor (<code>#batch-metadata-modal</code>).</li>
+<li>Automatische Zähler-Sequenzierung für Signaturen (<code>Archiv-2024-{seq:03d}</code> -&gt; <code>Archiv-2024-001</code>, <code>Archiv-2024-002</code>, ...), gemeinsame Datierung, Fotograf, Urheberrechte und Schlagworte.</li>
+<li><strong>Resilientes Ingest-Fehlerjournal (Reject Log) &amp; Quarantäne:</strong></li>
+<li>Automatische Erkennung und Isolierung fehlerhafter, beschädigter oder nicht lesbarer Scans (Header-Korruption, Dateigröße 0, unbekannte Bildträger).</li>
+<li>Anzeige im Import-Tab (<code>#ingest-errors-card</code>) mit Fehlerkategorisierung, 1-Klick-Quarantäne-Verschiebung und Re-Scan nach Bereinigung.</li>
+<li><strong>Automatisierte Online-Backups (SQLite &amp; Vektordatenbank):</strong></li>
+<li>Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares <code>VACUUM INTO</code> für SQLite und automatische Aufrufe der Qdrant-Snapshot-API (<code>/collections/{name}/snapshots</code>).</li>
+<li>Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups) mit UI-Dashboard im Import-Tab (<code>#system-backups-card</code>).</li>
+<li><strong>Findbuch-CSV/Excel-Synchronisation:</strong></li>
+<li>Nahtlose Übernahme bestehender Erschließungslisten aus Altsystemen (ACTApro, Faust, Augias, Excel).</li>
+<li>Interaktive Vorschau (<code>/api/archive/findbuch/preview</code>) mit automatischer Spaltenerkennung (Signatur, Titel, Datierung, etc.) und In-situ-Verknüpfung der Metadaten mit Archivbildern.</li>
+<li><strong>Bistums-Gazetteer &amp; Historische Georeferenzierung:</strong></li>
+<li>Integrierte Offline-Geodatenbank für Pfarreien, Dekanate, Kirchenbauten und GPS-Koordinaten.</li>
+<li>Automatische Orts- und Pfarreizuordnung mit interaktivem Filterbaum im Suchfrontend.</li>
+<li><strong>Konservatorische Zustandsdokumentation &amp; ICOM-Schadenskartierung:</strong></li>
+<li>Erfassung historischer Schadensmuster (<em>Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Vergilbung, Verschmutzung</em>).</li>
+<li>Visuelle Bounding-Box-Schadenskartierung direkt im Bildmodal mit farbigen Konturen.</li>
+<li>DIN EN 16095 / ICOM-CC Erhaltungsstufen I (Stabil) bis IV (Akut gefährdet / Quarantäne) und standardkonformer Export in PREMIS 3.0 (<code>&lt;premis:preservationLevel&gt;</code>).</li>
+<li><strong>Biografisches Lebenszeit-Tracking &amp; Altersinvariante Porträt-Vorschläge:</strong></li>
+<li>Chronologischer Lebenszeitstrahl für historische Persönlichkeiten mit automatischer Lebensalters-Berechnung (<code>image_year - birth_year</code>) und klerikalen Lebensphasen (<em>Alumnus/Priesterseminar, Priesterjahre, Bischofsamt, Altersphase</em>).</li>
+<li>Altersinvariante KI-Vorschläge (Cross-Decade Matching): Erkennt automatisch Porträts derselben Person über Jahrzehnte hinweg mit 1-Klick-Zusammenführung.</li>
+<li><strong>Revisionsdaten &amp; Historie bei Personen-Clustern:</strong></li>
+<li>Lückenloses Tracking von Bearbeiter (<code>labeled_by</code>), Zeitstempel (<code>labeled_at</code>) und Namenshistorie (<code>previous_labels</code>) bei Personenumbenennungen mit Anzeige im Detail-Header.</li>
+<li><strong>Nativer Linux-Kernel-CIFS-Mount statt Desktop-GVFS:</strong></li>
+<li>Bereitstellung des Einrichtungsassistenten <code>scripts/mount_archive_cifs.sh</code> und der Administrationsanleitung <code>docs/cifs_nas_einbindung.md</code> zur Vermeidung von FUSE-D-State-Hängern bei Netzlaufwerken.</li>
+<li>Leitfaden <code>docs/performance_tuning.md</code> für optimale Batch-Größen auf Standard-Büro-PCs ohne GPU.</li>
 <li><strong>Sicherheit:</strong></li>
 <li>Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (<code>app/core/security.py</code>) bei allen Bild- und Metadaten-Endpunkten.</li>
 <li>Beschränkte CORS-Origins über Konfiguration (<code>CORS_ORIGINS</code>).</li>
@@ -530,6 +570,91 @@ python indexer.py --source-dir /pfad/zu/den/bildern --dry-run
 <td style="text-align: left;"><code>GET</code></td>
 <td style="text-align: left;"><code>/api/auth/me</code></td>
 <td style="text-align: left;">Abruf der aktuellen Benutzerrolle (<code>viewer</code>, <code>curator</code>, <code>admin</code>).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code> / <code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/collections</code></td>
+<td style="text-align: left;">Kuratoren-Kollektionen: Anlegen und Auflisten thematischer Sammlungen.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/collections/{id}/items</code></td>
+<td style="text-align: left;">Hinzufügen von Bildern zu einer Sammlung (auch im Stapel).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/metadata/batch</code></td>
+<td style="text-align: left;">Stapel-Metadatenkatalogisierung &amp; Signatur-Sequenzierung.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/system/ingest-errors</code></td>
+<td style="text-align: left;">Reject Log: Fehlerjournal beschädigter oder nicht lesbarer Scans.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/system/ingest-errors/{id}/quarantine</code></td>
+<td style="text-align: left;">Verschieben einer fehlerhaften Datei in den Quarantäne-Ordner.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/system/backup</code></td>
+<td style="text-align: left;">Manuelle Auslösung eines atomaren Online-Backups (SQLite + Qdrant).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/system/backups</code></td>
+<td style="text-align: left;">Übersicht aller vorhandenen SQLite- und Vektor-Snapshots.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/findbuch/preview</code></td>
+<td style="text-align: left;">Vorschau &amp; Spaltenerkennung beim CSV/Excel-Findbuch-Import.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/findbuch/sync</code></td>
+<td style="text-align: left;">In-situ Synchronisation von Erschließungsdaten aus Findbüchern.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/gazetteer/parishes</code></td>
+<td style="text-align: left;">Abruf historischer Bistums-Pfarreien, Dekanate und GPS-Koordinaten.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/conservation/damages</code></td>
+<td style="text-align: left;">Abruf aller kartierten Schadensmuster für ein Archivbild.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/conservation/damages</code></td>
+<td style="text-align: left;">Neue Bounding-Box Schadensannotation (Silberspiegelung, Essigsäure, etc.).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/conservation/status</code></td>
+<td style="text-align: left;">Festlegen von DIN EN 16095 / ICOM-CC Erhaltungsstufe (I bis IV).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/conservation/summary</code></td>
+<td style="text-align: left;">Archivweite Schadens- und Erhaltungsstufen-Statistik.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code> / <code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/persons/{id}/biography</code></td>
+<td style="text-align: left;">Biografische Lebensdaten (Geburt, Weihe, Tod, GND) eines Personen-Clusters.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/persons/{id}/timeline</code></td>
+<td style="text-align: left;">Chronologischer Porträt-Zeitstrahl mit berechnetem Lebensalter.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/persons/lifeline-suggestions</code></td>
+<td style="text-align: left;">Altersinvariante Porträt-Vorschläge über Dekaden hinweg.</td>
 </tr>
 </tbody>
 </table>

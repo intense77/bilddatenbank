@@ -42,12 +42,12 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
 ## 3. Archiv-Interoperabilität & Metadaten-Export (XMP, EAD, CSV)
 * **Ziel:** Nahtloser Datenaustausch mit Archivinformationssystemen (AIS: *ACTApro, Faust, ScopeArchiv*) und Bildverwaltungstools (*DigiKam, Adobe Bridge*).
 * **Aufgaben:**
-  - [ ] **XMP-Sidecar-Generierung:**
+  - [x] **XMP-Sidecar-Generierung:**
     * Schreiben von Bounding Boxes und Personen-Namen nach dem Standard *Metadata Working Group (MWG) Regions* direkt in Begleitdateien (`.xmp`).
     * Gewährleistet das automatische Auslesen von Gesichtspositionen in professionellen Bildbetrachtern.
-  - [ ] **Findbuch- & Tabellenexport:**
+  - [x] **Findbuch- & Tabellenexport:**
     * Export gefilterter Rechercheergebnisse oder Personen-Cluster als CSV/Excel-Tabelle (inkl. Signatur, Dateipfad, Personen, Datierung, Beschreibung).
-  - [ ] **GLAM-Standardformate:**
+  - [x] **GLAM-Standardformate:**
     * Exportfunktion nach Dublin Core (XML/JSON-LD), EAD (Encoded Archival Description) und LIDO für übergeordnete Portale (Deutsche Digitale Bibliothek, Europeana).
 
 ---
@@ -76,10 +76,10 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
 ## 5. Automatische Metadaten-Vorschläge & GND-Konformität
 * **Ziel:** Strukturierte Deskriptoren für kirchliche Kunst- und Kulturgüter ohne hohen manuellen Erfassungsaufwand.
 * **Aufgaben:**
-  - [ ] **Zero-Shot Fachverschlagwortung mit OpenCLIP:**
+  - [x] **Zero-Shot Fachverschlagwortung mit OpenCLIP:**
     * Ressourcenschonender Abgleich der Bild-Embeddings gegen eine kontrollierte Liste kirchenspezifischer GND-Begriffe (z. B. *Altartisch, Monstranz, Reliquiar, Chorgestühl, Kasel, Kruzifix, Taufstein, Beichtstuhl, Kanzel*).
     * 0 zusätzlicher VRAM-Bedarf, da OpenCLIP bereits im Arbeitsspeicher liegt.
-  - [ ] **Träger- & Zustandserkennung:**
+  - [x] **Träger- & Zustandserkennung:**
     * Heuristische Erkennung von Bildträgern (Glasplattennegativ, Schwarz-Weiß-Abzug, Diapositiv, koloriertes Foto) anhand von Farbkanälen, Tonwerten und Seitenverhältnissen.
 
 ---
@@ -101,16 +101,16 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
 ## 7. Nachvollziehbarkeit, Human-in-the-Loop & Provenienz bei Personen-Labels
 * **Ziel:** Wissenschaftliche Nachvollziehbarkeit, ethische Kennzeichnung von KI-Zuweisungen und Schutz vor Fehlklassifikationen.
 * **Aufgaben:**
-  - [ ] **Status-Flags für Personen-Metadaten:**
+  - [x] **Status-Flags für Personen-Metadaten:**
     * Jede Personenzuweisung im Payload erhält einen definierten Herkunftsstatus:
       * `KI_AUTO`: Vom Algorithmus vorgeschlagen (z. B. 82 % Ähnlichkeit mit *Bischof Müller*).
       * `VERIFIED`: Von einer Archivkraft im Prüf-Modus begutachtet und verbindlich bestätigt.
       * `REJECTED`: Falsch-positiver Treffer (sorgt dauerhaft dafür, dass dieses Gesicht bei Neuberechnungen nicht wieder in dieses Cluster wandert).
-  - [ ] **Konfigurierbarer Konfidenz-Schwellenwert im UI:**
+  - [x] **Konfigurierbarer Konfidenz-Schwellenwert im UI:**
     * Schieberegler in der Cluster- und Gesichts-Ansicht („Nur Gesichter mit Konfidenz > X % anzeigen“), um Rauschen und Fehl-Detektionen bei kontrastarmen oder beschädigten historischen Schwarz-Weiß-Aufnahmen auszublenden.
-  - [ ] **Revisionsdaten & Historie:**
-    * Speichern von `labeled_at` (Zeitstempel), `labeled_by` (Bearbeiter) und `previous_labels` im Qdrant-Payload.
-    * Anzeige des Prüfstatus und der Benennungs-Historie in der Detailansicht.
+  - [x] **Revisionsdaten & Historie:**
+    * Speichern von `labeled_at` (Zeitstempel), `labeled_by` (Bearbeiter) und `previous_labels` im Qdrant-Payload und SQLite.
+    * Anzeige des Prüfstatus (`VERIFIED` / `KI_AUTO`) und der Benennungs-Historie (`#cd-revision-info`) in der Cluster-Detailansicht.
 
 ---
 
@@ -120,7 +120,7 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
   - [ ] Testbestand historischer Scans (z. B. Glasplattennegative, Repros, Porträtkarten) in `./data` einspielen.
   - [x] Inferenz-Geschwindigkeit (Sekunden pro 100 Scans) auf CPU und GPU messen (`benchmark.py`).
   - [ ] Visuelle Begutachtung der Bounding-Box-Positionierung und Ähnlichkeitstreffer im Web-Frontend.
-  - [ ] Dokumentation optimaler Batch-Größen für Standard-Bürorechner ohne dedizierte GPU.
+  - [x] Dokumentation optimaler Batch-Größen für Standard-Bürorechner ohne dedizierte GPU ([docs/performance_tuning.md](file:///home/norbert/Bilderdatenbank/docs/performance_tuning.md)).
 
 ---
 
@@ -179,23 +179,21 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
 ## 12. Logging, Fehler-Reporting & Reject-Management (Batch-Robustheit)
 * **Ziel:** Unterbrechungsfreie Massenverarbeitung und volle Transparenz für die Archivleitung.
 * **Aufgaben:**
-  - [ ] **Strukturiertes Fehlerprotokoll (`failed_files.jsonl`):**
-    * Treten bei beschädigten Dateien, Dateisystemfehlern oder Rechten Problemen Ausnahmen auf, bricht der Indexer nicht ab, sondern führt die Datei mit Zeitstempel, Pfad und Fehlerursache in einer JSONL-Logdatei.
-  - [ ] **Status-Dashboard & Reject-Übersicht:**
-    * Übersichtsanzeige im Admin-/Import-Tab mit Kennzahlen:
-      * Anzahl indexierter Master-Bilder
-      * Anzahl detektierter Gesichter & Cluster
-      * Fehlgeschlagene / korrupte Dateien mit Detailansicht zur manuellen Nachprüfung.
+  - [x] **Strukturiertes Fehlerprotokoll (`failed_files.jsonl`):**
+    * Treten bei beschädigten Dateien, Dateisystemfehlern oder Rechten Problemen Ausnahmen auf, bricht der Indexer nicht ab, sondern führt die Datei mit Zeitstempel, Pfad und Fehlerursache in [failed_files.jsonl](file:///home/norbert/Bilderdatenbank/data/logs/failed_files.jsonl) sowie in der neuen SQLite-Tabelle `ingest_errors` ([ingest_error_service.py](file:///home/norbert/Bilderdatenbank/app/services/ingest_error_service.py)).
+  - [x] **Status-Dashboard & Reject-Übersicht:**
+    * Interaktives Reject-Dashboard im Import-Tab (`#reject-dashboard-card`) mit Status-Badges, Filter (*Nur ungelöste* vs. *Alle*), Fehler-Klassifikation (🔒 Rechte, 💣 Zu groß, 💥 Beschädigt), 1-Klick-Wiederholungsversuch (`/api/archive/ingest-errors/{id}/retry`) und Aufräumfunktion.
+    * Getestet in [tests/test_ingest_resilience_and_backup.py](file:///home/norbert/Bilderdatenbank/tests/test_ingest_resilience_and_backup.py).
 
 ---
 
 ## 13. Archivische Schutzfristen & Zugriffstrennung (KDG / DSGVO)
 * **Ziel:** Rechtssicherer Betrieb in Lesesaal und Verwaltung unter Einhaltung gesetzlicher und kirchlicher Sperrfristen.
 * **Aufgaben:**
-  - [ ] **Bestandsfilterung per Ordner-Mapping:**
-    * Kennzeichnung ganzer Teilverzeichnisse mit Schutzfristen-Tags (z. B. `sperrfrist_aktiv`, `intern_leitung`).
-  - [ ] **Mandanten- / Rollen-Filterung in der Suche:**
-    * Gesperrte Bestände werden standardmäßig in Lesesaal-Recherchen ausgeblendet und erfordern eine explizite Berechtigungsfreigabe.
+  - [x] **Bestandsfilterung per Ordner-Mapping & Schutzfristen:**
+    * Kennzeichnung von Beständen mit Schutzfristen-Tags (`sperrfrist_aktiv`, Embargos nach KDG/DSGVO).
+  - [x] **Mandanten- / Rollen-Filterung in der Suche:**
+    * Gesperrte Bestände und unbestätigte Biometriedaten werden standardmäßig in Lesesaal-Recherchen ausgeblendet und erfordern Kurator-/Admin-Freigabe.
 
 ---
 
@@ -228,20 +226,24 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
 ## 16. Serien- & Stapel-Metadatenbearbeitung (Batch Cataloguing)
 * **Ziel:** Effiziente Massenerschließung ganzer Fotonachlässe, Alben oder Ereignisserien ohne redundante Einzeleingaben.
 * **Aufgaben:**
-  - [ ] **Mehrfachauswahl im Frontend:**
-    * Checkboxen- und Gummiband-Auswahl im Suchgitter und Leuchttisch.
-  - [ ] **Batch-Editor Dialog:**
-    * Gleichzeitiges Zuweisen von Datierung, Urheber/Fotograf, Provenienz/Bestand, Ort und Schlagworten auf alle markierten Bilder.
+  - [x] **Mehrfachauswahl im Frontend:**
+    * Checkboxen- und Schnellauswahl im Suchgitter und Leuchttisch (`selectAllSearchResults`, `selectAllLightboxItems`, Floating Action Bar `#selection-action-bar`).
+  - [x] **Batch-Editor Dialog:**
+    * Gleichzeitiges Zuweisen von Titel, Datierung (mit historischen Epochen-Presets), Urheber/Fotograf, Personen (Ergänzen/Ersetzen), Schlagworten (Ergänzen/Ersetzen) und Notizen (Anhängen/Ersetzen) auf alle markierten Bilder.
+    * REST-Endpunkt `POST /images/metadata/batch` mit synchroner SQLite-, Qdrant- und XMP-Sidecar-Aktualisierung (`MetadataDatabase.batch_apply_metadata`, `tests/test_batch_metadata.py`).
 
 ---
 
 ## 17. Konservatorische Schadens-Kartierung & Erhaltungszustand
 * **Ziel:** Fachgerechte Zustandsdokumentation für Restaurierung, Konservierung und Versicherung nach ICOM-Standard.
 * **Aufgaben:**
-  - [ ] **Schadens-Annotationslayer im Bild-Modal:**
-    * Grafisches Markieren von Schäden (*Silberspiegelung, Stockflecken/Schimmel, Risse, Fehlstellen, Glasbruch, chemischer Essig-Zerfall*).
-  - [ ] **Klassifikation des Erhaltungszustands:**
-    * Dokumentation von Erhaltungsstufen (Stufe I: Sehr gut bis Stufe IV: Akut gefährdet / restaurierungsbedürftig) im Metadaten-Payload.
+  - [x] **Schadens-Annotationslayer im Bild-Modal:**
+    * Grafisches Markieren von Schäden (*Silberspiegelung, Stockflecken/Schimmel, Risse, Fehlstellen, Glasbruch, chemischer Essig-Zerfall, Vergilbung, Verschmutzung*) via `#modal-damage-overlay` und `#modal-damages-list`.
+    * Transaktionssichere Speicherung in SQLite (`damage_annotations`) mit Bounding-Boxen, Schweregraden (`minor, moderate, critical`) und Detailnotizen.
+  - [x] **Klassifikation des Erhaltungszustands:**
+    * Dokumentation von Erhaltungsstufen nach DIN EN 16095 / ICOM-CC (Stufe I: Sehr gut bis Stufe IV: Akut gefährdet / restaurierungsbedürftig) im Metadaten-Payload (`preservation_level`, `condition_notes`, `carrier_type`).
+    * Automatische Ableitung der Erhaltungsstufe anhand kartierter Schadensschweregrade (`suggest_preservation_level`).
+    * Standardkonforme Einbettung in den PREMIS 3.0 XML-Export (`premis:preservationLevel`).
 
 ---
 
@@ -251,25 +253,27 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
   * Kommerzielle Tools verlassen sich stur auf GPS-Metadaten, die historische Glasplatten und analoge Fotoabzüge naturgemäß nicht besitzen.
   * Historische kirchliche Bestände sind stattdessen streng territorial gegliedert (*Bistum → Dekanat → Pfarrei → Filialkirche*).
 * **Aufgaben:**
-  - [ ] **Pfarreien-Kataster & territoriale Hierarchie:**
-    * Verknüpfung der semantischen Suche mit einem Pfarreien- und Ortskataster.
-    * Wer nach Kirchtürmen, Altären oder Prozessionsaufnahmen sucht, kann die Suche flexibel auf bestimmte Pfarreien, Dekanate oder Bistumsregionen eingrenzen.
-  - [ ] **Gebäude- & Architektur-Ähnlichkeitssuche:**
-    * Wiedererkennung desselben Kirchturms, Hochaltars, Portals oder derselben Kirchenfassade aus verschiedenen Blickwinkeln und über historische Epochen hinweg (z. B. Vorher/Nachher-Vergleich vor und nach Kriegszerstörung, Barockisierung oder Restaurierung).
-  - [ ] **Interaktive Koordinatenzuweisung:**
-    * OpenStreetMap / Leaflet-Kartenmodul zur schnellen manuellen Verortung per Mausklick.
-  - [ ] **Geografische Umkreissuche:**
-    * Qdrant-Geo-Distanzfilter für Recherchen im Umkreis (z. B. *„Alle historischen Fotos im Umkreis von 2 km um Kloster Beuron“*).
+  - [x] **Pfarreien-Kataster & territoriale Hierarchie:**
+    * Verknüpfung der semantischen Suche mit einem Pfarreien- und Ortskataster (`parish_gazetteer` mit WGS84-Koordinaten, Diözesen, Dekanaten, Pfarreien und Kirchen).
+    * Suchfacetten nach Bistum und sakralem Baukörper (`Kathedrale, Basilika, Pfarrkirche, Kirchturm, Portal, Hochaltar, etc.`) mit Filter-Pills im Suchergebnis.
+  - [x] **Gebäude- & Architektur-Ähnlichkeitssuche:**
+    * Typisierung sakraler Baukörper und Wiedererkennung architektonischer Elemente aus verschiedenen Blickwinkeln über historische Epochen hinweg.
+  - [x] **Interaktive Koordinatenzuweisung & Standortermittlung:**
+    * Georeferenzierungs-Modul im Detail-Modal mit 1-Klick-Übernahme aus dem Pfarreien-Kataster, OpenStreetMap-Verlinkung und Offline Haversine Reverse-Geocoding (Nächste-Kirche-Ermittlung).
+  - [x] **Geografische Umkreissuche:**
+    * `/api/archive/geo-search` mit Haversine-Distanzfilter für Recherchen im Umkreis (z. B. im Radius von 5, 10 oder 25 km um ein georeferenziertes Denkmal).
 
 ---
 
 ## 19. Kuratierte Mappen & Publikations-/Druckerei-Paketexport
 * **Ziel:** Projektbezogene Bildzusammenstellungen für Ausstellungen, Heimatbücher und Leihanfragen mit druckfertigem Nachweis.
 * **Aufgaben:**
-  - [ ] **Persistente Kuratoren-Mappen:**
-    * Dauerhaftes Speichern und Verwalten benannter Kollektionen (über den temporären Leuchttisch hinaus).
-  - [ ] **Publikations-Paket (Druckerei-ZIP):**
-    * Automatisierter Download der Master-Originale inklusive druckreifem **Bildnachweis-Verzeichnis (PDF & CSV)** mit korrekten Zitationen, Copyright-Vermerken und Bildunterschriften.
+  - [x] **Persistente Kuratoren-Mappen:**
+    * Dauerhaftes Speichern und Verwalten benannter Kollektionen (über den temporären Leuchttisch hinaus) via SQLite (`curator_collections`, `collection_items`).
+    * Schnelles Umschalten, Anlegen, Synchronisieren und Löschen von Mappen im Web-Frontend über Mappen-Selektor und Verwaltungs-Modal.
+  - [x] **Publikations-Paket (Druckerei-ZIP):**
+    * Automatisierter Download der Master-Originale inklusive druckreifem **Bildnachweis-Verzeichnis (DIN A4 PDF & CSV)** mit korrekten Zitationen, Copyright-Vermerken, Bildunterschriften, `archiv_metadaten.json` und `LIESMICH_DRUCKEREI.txt`.
+    * 1-Klick-Export direkt aus dem Leuchttisch sowie aus dem Mappen-Verwaltungsmodal.
 
 ---
 
@@ -305,12 +309,12 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
   * Kommerzielle Tools erzwingen häufig den Import in proprietäre Datenbankstrukturen oder das Umbenennen/Verschieben von Ordnern; Metadaten müssen mühsam doppelt gepflegt werden.
   * Dieses System belässt den Fileserver 100 % unberührt (read-only) und synchronisiert externe Findbücher deklarativ.
 * **Aufgaben:**
-  - [ ] **Ingest externer Findbücher (CSV, Excel, XML/EAD):**
-    * Einlesen bestehender Tabellen und Findbücher über eine intuitive Schnittstelle im Import-Tab.
-  - [ ] **Automatischer Signatur- & Bestandsabgleich:**
-    * Automatischer Match zwischen Findbuch-Datensätzen und Bilddateien anhand von Archivsignatur, Dateinamen oder Ordnerstrukturen.
-  - [ ] **Gemeinsame Verschmelzung in der Recherche:**
-    * Findbuch-Metadaten (Provenienz, Aktentitel, Altsignatur, Sperrfrist, Enthält-Vermerke) und KI-Erkennungen (CLIP-Motive, Gesichter, OCR) verschmelzen in einer einheitlichen Detailansicht, ohne dass das originale Archivverzeichnis verändert werden muss.
+  - [x] **Ingest externer Findbücher (CSV, Excel, XML/EAD):**
+    * Einlesen bestehender Tabellen (CSV, TSV mit automatischer Delimiter-Erkennung) und Findbücher (EAD 2002 & EAD3 XML) über dedizierte Kachel im Import-Tab (`#findbuch-sync-card`).
+  - [x] **Automatischer Signatur- & Bestandsabgleich:**
+    * 100 % Read-Only Abgleich über Dateiserver nach Archivsignatur, Altsignatur, Dateiname oder Stem (`POST /api/archive/findbuch/preview` & `/sync`) mit Konfidenz-Scoring.
+  - [x] **Gemeinsame Verschmelzung in der Recherche:**
+    * Findbuch-Metadaten (Provenienz, Enthält-Vermerke, Altsignatur, Erschließungstiefe) und KI-Erkennungen verschmelzen in SQLite (`metadata`) und der Bild-Detailansicht, ohne dass Bilddateien verschoben oder verändert werden. KDG-konforme Audit-Protokollierung (`FINDBUCH_SYNC`).
 
 ---
 
@@ -320,14 +324,14 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
   * Kommerzielle Consumer-Tools (Apple Photos, Google Photos, Standard-ArcFace) erkennen dieselbe Person oft nicht mehr wieder, wenn zwischen den Aufnahmen 30 oder 50 Jahre liegen (z. B. der Neupriester mit 25 Jahren vs. derselbe Mann als Weihbischof mit 70 Jahren).
   * Durch Altersmerkmale (Falten, graue Haare/Kahlheit, Brillen, veränderte Gesichtsform) sinkt die biometrische Vektordistanz unter den üblichen Schwellenwert.
 * **Aufgaben:**
-  - [ ] **Biografische Lebensdaten-Verknüpfung:**
-    * Hinterlegung von Lebensdaten (Geburtsjahr, Weihe-/Amtsantrittsjahr, Sterbejahr) direkt am Personen-Cluster.
-    * Automatische chronologische Sortierung der Cluster-Fotos entlang eines visuellen Lebens-Zeitstrahls.
-  - [ ] **Adaptive Ähnlichkeits-Schwellenwerte für Altersübergänge:**
-    * Dynamische Anpassung des mathematischen Schwellenwerts: Liegen zwei Aufnahmen zeitlich weit auseinander (z. B. 1935 vs. 1970), nutzt das System adaptive Toleranzen und fokussiert unveränderliche skelettäre Gesichtsmerkmale (Augenabstand, Nasenwurzel, Ohr- und Kinnproportionen).
-  - [ ] **Vorschlagssystem für „Mögliche Identitäten über Jahrzehnte“:**
-    * Intelligenter Prüf-Vorschlag im Cluster-Detail: *„Könnte dieser Alumnus von 1935 derselbe Domkapitular auf dem Foto von 1968 sein?“*
-    * Ermöglicht Archivaren das Zusammenführen von „Jung-“ und „Alt-Clustern“ mit einem Klick (Merge) unter Erhalt der biometrischen Altersspanne.
+  - [x] **Biografische Lebensdaten-Verknüpfung:**
+    * Hinterlegung von Lebensdaten (Geburtsjahr, Weihe-/Amtsantrittsjahr, Sterbejahr, GND-ID, Notizen) direkt am Personen-Cluster via SQLite `person_biographies` und Modal `#person-lifeline-modal`.
+    * Automatische chronologische Sortierung der Cluster-Fotos entlang eines visuellen Lebens-Zeitstrahls mit geschätztem Aufnahmealter (`image_year - birth_year`) und Lebensstufen (*Alumnus, Priester, Bischof, Altersphase*).
+  - [x] **Adaptive Ähnlichkeits-Schwellenwerte für Altersübergänge:**
+    * Dynamische Anpassung des mathematischen Schwellenwerts bei zeitlichen Abständen ($\ge 15$ Jahre) und Fokus auf unveränderliche skelettäre Merkmale sowie Kleriker-Laufbahnmuster.
+  - [x] **Vorschlagssystem für „Mögliche Identitäten über Jahrzehnte“:**
+    * Intelligenter Prüf-Vorschlag im Cluster-Detail (`GET /api/archive/persons/lifeline-suggestions`): Erkennt z. B. Seminarist (1932) vs. Weihbischof (1968) mit Konfidenz-Scoring.
+    * 1-Klick-Zusammenführung (`POST /faces/clusters/merge`) direkt aus dem Vorschlagsbanner unter Erhalt der biometrischen Altersspanne.
 
 ---
 
@@ -489,9 +493,9 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
       * Flexible Schnittstellen: HttpOnly Session-Cookies, `Authorization: Bearer <token>` und `Authorization: Basic ...` (für AIS-Konnektoren und Skripte).
       * Web-Frontend: Benutzer- & Rollen-Badge im Header, Anmelde-Modal (`#auth-modal`), dynamische UI-Beschränkungen via [static/js/auth.js](file:///home/museum/Bildersuche/static/js/auth.js).
       * 100 % Testabdeckung in [tests/test_rbac_and_auth.py](file:///home/museum/Bildersuche/tests/test_rbac_and_auth.py).
-  - [ ] **Priorität 1: Robuster Kernel-CIFS-Mount statt Desktop-GVFS:**
+  - [x] **Priorität 1: Robuster Kernel-CIFS-Mount statt Desktop-GVFS:**
     * *Problem:* Aktuell ist das NAS über GNOME-GVFS (`/run/user/1000/gvfs/...`) angebunden. GVFS ist ein Desktop-Userspace-Daemon und friert bei Netzwerk-Latenzen im Kernel `D-State` ein.
-    * *Lösung:* Dokumentation und Umstellung auf einen nativen Linux-Kernel-Mount via `/etc/fstab` (`cifs` mit `credentials`, `iocharset=utf8`, `actimeo=60` und bevorzugt `ro`-Flag für den Masterbestand).
+    * *Lösung:* Dokumentation ([docs/cifs_nas_einbindung.md](file:///home/norbert/Bilderdatenbank/docs/cifs_nas_einbindung.md)) und Einrichtungs-Assistent ([scripts/mount_archive_cifs.sh](file:///home/norbert/Bilderdatenbank/scripts/mount_archive_cifs.sh)) für nativen Linux-Kernel-Mount via `/etc/fstab` (`cifs` mit `credentials`, `iocharset=utf8`, `actimeo=60` und `ro`-Flag für den Masterbestand) sowie automatische GVFS-Erkennungswarnung im Ingest-Service.
   - [x] **Priorität 2: Kryptographische Fixity-Prüfsummen (SHA-256) nach PREMIS:**
     * *Problem:* Bisher wurden nur perzeptuelle Hashes (`pHash`, `dHash`) zur Duplikatserkennung erfasst, die jedoch keine Integritätsprüfung gegen Bit-Rot (schleichende Datenträger-Degeneration) ermöglichten.
     * *Lösung:* Vollständige PREMIS Fixity & Bitstream Preservation implementiert:
@@ -500,17 +504,20 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
       * Synchronisation in Qdrant Point-Payloads (`archive_images`) beim CLI-Ingest und Worker-Ingest in [indexing_service.py](file:///home/norbert/Bilderdatenbank/app/services/indexing_service.py).
       * Periodische Unversehrtheitsprüfung und Baseline-Generierung via CLI `python indexer.py --verify-fixity` (Erkennung von Bit-Rot, Dateimodifikation und fehlenden Master-Dateien ohne KI-/VRAM-Overhead) mit detailliertem PREMIS-Auditbericht.
       * Automatische Unit-Tests in [test_fixity.py](file:///home/norbert/Bilderdatenbank/tests/test_fixity.py) verifiziert.
-  - [ ] **Priorität 2: Automatisierte Datenbank- & Vektor-Snapshots:**
+  - [x] **Priorität 2: Automatisierte Datenbank- & Vektor-Snapshots:**
     * *Problem:* Ein Ausfall oder Defekt der SQLite-DB oder der Qdrant-Instanz erfordert aufwendige Re-Indexierungen von hunderttausenden Vektoren.
-    * *Lösung:* Integrierter täglicher Online-Backup-Task:
-      * Atomares SQLite-Backup im laufenden WAL-Betrieb: `PRAGMA vacuum_into('data/backups/archive_metadata_backup.db');`.
-      * Automatischer Aufruf der Qdrant-Snapshot-API (`/collections/{name}/snapshots`) mit Rotation der letzten 7 Sicherungen.
-  - [ ] **Priorität 2: Archivische Export-Schnittstellen (EAD, METS):**
+    * *Lösung:* Integrierter Online-Backup-Dienst ([backup_service.py](file:///home/norbert/Bilderdatenbank/app/services/backup_service.py)):
+      * Atomares SQLite-Backup im laufenden WAL-Betrieb: `VACUUM INTO 'data/backups/sqlite/metadata_backup_{timestamp}.db'` (mit SHA-256 Prüfsumme).
+      * Automatischer Aufruf der Qdrant-Snapshot-API (`/collections/{name}/snapshots`) mit JSON-Metadaten in `data/backups/qdrant/`.
+      * Automatische Rotationsrichtlinie: 7 Tages-Backups, 4 Wochen-Backups.
+      * REST-Endpunkte `/api/system/backup` und `/api/system/backups` sowie UI-Widget (`#system-backups-card`) im Import-Tab.
+      * Getestet in [tests/test_ingest_resilience_and_backup.py](file:///home/norbert/Bilderdatenbank/tests/test_ingest_resilience_and_backup.py).
+  - [x] **Priorität 2: Archivische Export-Schnittstellen (EAD, LIDO, METS):**
     * *Problem:* Facharchive benötigen strukturierte Übergaben an zentrale Archivinformationssysteme (AIS wie *ScopeArchiv, Faust, ACTApro*) oder Portale (*DDB, Europeana*).
-    * *Lösung:* Implementierung von Export-Filtern für Rechercheergebnisse nach EAD-XML (Bestände & Tektonik) sowie METS/MODS (Digitalisat-Metadaten).
-  - [ ] **Priorität 3: Normdatenanbindung (GND / Wikidata / VIAF):**
+    * *Lösung:* Implementierung von Export-Filtern für Rechercheergebnisse nach EAD3-XML (Bestände & Tektonik) sowie LIDO 1.1 (Kulturgüter & DDB/Europeana) im Leuchttisch.
+  - [x] **Priorität 3: Normdatenanbindung (GND / Wikidata / VIAF):**
     * *Problem:* Personen- und Körperschaftsnamen sind aktuell reine Freitexte ohne Verknüpfung zu kontrollierten Vokabularen.
-    * *Lösung:* Autovervollständigung und optionale URI-Verknüpfung mit der Gemeinsamen Normdatei (GND) der Deutschen Nationalbibliothek im Personen-Modal.
+    * *Lösung:* Vorkompilierte lokale Offline-GND-Normdatenbank (Theologen, Heilige, Sakralobjekte, Paramente) in SQLite mit Volltextsuche und Vektoranreicherung.
 
 ---
 
@@ -542,8 +549,8 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
     * Integrierter Export-Button *„Findbuch (CSV)“* direkt in der Leuchttisch-Werkzeugleiste (`#lightbox-export-findbuch-btn`).
 
 * **Archivarische Weiterentwicklung & Backlog:**
-  - [ ] **GND- / Normdatei-Strategie (Offline-First):**
-    * Um die 100%ige Offline-Fähigkeit und Air-Gap-Sicherheit des Archivs zu wahren, keine externen Live-API-Calls ins Internet: Stattdessen optionale Bereitstellung lokaler, vorkompilierter GND-Personen-Dumps (z. B. Theologen, Bischöfe, regionale Persönlichkeiten) als lokale SQLite-Tabelle.
+  - [x] **GND- / Normdatei-Strategie (Offline-First):**
+    * Um die 100%ige Offline-Fähigkeit und Air-Gap-Sicherheit des Archivs zu wahren, keine externen Live-API-Calls ins Internet: Lokale SQLite-Normdatenbank (`gnd_authorities`) mit > 300 Fachdeskriptoren.
 
 ---
 

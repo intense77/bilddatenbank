@@ -37,6 +37,7 @@ INDEXING_PROGRESS: Dict[str, Any] = {
     "current_file": "",
     "new_indexed": 0,
     "skipped": 0,
+    "failed_count": 0,
     "faces_detected": 0,
     "already_fully_indexed": False,
     "percent": 0,
@@ -47,6 +48,9 @@ INDEXING_PROGRESS: Dict[str, Any] = {
     "clustering_message": None,
     "pid": None,
 }
+
+
+from app.services.ingest_error_service import log_failed_file
 
 
 def update_indexing_progress(updates: Dict[str, Any]) -> None:
@@ -420,6 +424,13 @@ class IndexingService:
         except Exception:
             pass
 
+        # Hinweis bei Desktop-GVFS-Mounts ausgeben
+        if "/gvfs/" in str(abs_folder):
+            logger.warning(
+                "GVFS-Desktop-Mountpoint erkannt (%s). Für Großbestände wird ein nativer Linux-Kernel-CIFS-Mount empfohlen (siehe docs/cifs_nas_einbindung.md oder scripts/mount_archive_cifs.sh).",
+                abs_folder,
+            )
+
         extensions = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp"}
         files = []
         iterator = abs_folder.rglob("*") if recursive else abs_folder.glob("*")
@@ -431,6 +442,7 @@ class IndexingService:
         total_found = len(files)
         indexed_count = 0
         skipped_count = 0
+        failed_count = 0
         faces_count = 0
         errors = []
 
@@ -445,6 +457,7 @@ class IndexingService:
             "current_file": "Prüfe vorhandene Indizes..." if total_found > 0 else "Keine Bilder gefunden",
             "new_indexed": 0,
             "skipped": 0,
+            "failed_count": 0,
             "faces_detected": 0,
             "percent": 0,
             "error": None,
@@ -549,6 +562,7 @@ class IndexingService:
                             "current_file": f_path.name,
                             "new_indexed": indexed_count,
                             "skipped": skipped_count,
+                            "failed_count": failed_count,
                             "faces_detected": faces_count,
                             "percent": int(((orig_idx + 1) / max(total_found, 1)) * 100),
                             "last_updated": datetime.now(timezone.utc).isoformat(),
@@ -556,6 +570,8 @@ class IndexingService:
 
                         if prep_err is not None:
                             logger.error("Fehler beim Vorbereiten von %s: %s", f_path, prep_err)
+                            log_failed_file(f_path, prep_err, import_id=import_id)
+                            failed_count += 1
                             errors.append(f_path.name)
                             continue
 
@@ -573,9 +589,14 @@ class IndexingService:
                                 if len(batched_images) >= BATCH_SIZE:
                                     _flush_batches()
                             else:
+                                err = Exception("Unbekannter Verarbeitungsfehler (keine Merkmale extrahiert)")
+                                log_failed_file(f_path, err, import_id=import_id)
+                                failed_count += 1
                                 errors.append(f_path.name)
                         except Exception as e:
                             logger.error("Fehler beim Verarbeiten von %s: %s", f_path, e)
+                            log_failed_file(f_path, e, import_id=import_id)
+                            failed_count += 1
                             errors.append(f_path.name)
                         finally:
                             del prepared_data

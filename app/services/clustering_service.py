@@ -507,11 +507,29 @@ class ClusteringService:
 
         faces = []
         label: Optional[str] = None
+        labeled_at: Optional[str] = None
+        labeled_by: Optional[str] = None
+        previous_labels: List[str] = []
+        curation_status: str = "KI_AUTO"
+
         try:
             from app.services.metadata_db import metadata_db
             c_info = metadata_db.get_cluster(cluster_id)
-            if c_info and c_info.get("name"):
-                label = c_info.get("name")
+            if c_info:
+                if c_info.get("name"):
+                    label = c_info.get("name")
+                labeled_at = c_info.get("labeled_at")
+                labeled_by = c_info.get("labeled_by")
+                curation_status = c_info.get("curation_status") or ("VERIFIED" if label else "KI_AUTO")
+                raw_prev = c_info.get("previous_labels")
+                if raw_prev:
+                    if isinstance(raw_prev, str):
+                        try:
+                            previous_labels = json.loads(raw_prev)
+                        except Exception:
+                            previous_labels = [raw_prev]
+                    elif isinstance(raw_prev, list):
+                        previous_labels = raw_prev
         except Exception:
             pass
 
@@ -520,6 +538,13 @@ class ClusteringService:
         for r in records:
             p = r.payload or {}
             f_label = p.get("label") or label
+            if not labeled_at and p.get("labeled_at"):
+                labeled_at = p.get("labeled_at")
+            if not labeled_by and p.get("labeled_by"):
+                labeled_by = p.get("labeled_by")
+            if not previous_labels and p.get("previous_labels"):
+                previous_labels = list(p.get("previous_labels"))
+
             raw_path = p.get("file_path") or p.get("image_path")
             file_path = str(resolve_archive_path(raw_path)) if raw_path else None
             bbox = p.get("bbox")
@@ -562,6 +587,10 @@ class ClusteringService:
             "face_count": len(faces),
             "preview_image": f"/faces/clusters/{cluster_id}/preview",
             "faces": faces,
+            "labeled_at": labeled_at,
+            "labeled_by": labeled_by,
+            "previous_labels": previous_labels,
+            "curation_status": curation_status,
         }
 
     def generate_fallback_avatar_svg(self, label: Optional[str] = None, cluster_id: str = "") -> bytes:
@@ -621,10 +650,11 @@ class ClusteringService:
         return self.generate_fallback_avatar_svg(cluster_label, cluster_id)
 
 
-    def label_cluster(self, cluster_id: str, label: str) -> int:
+    def label_cluster(self, cluster_id: str, label: str, labeled_by: Optional[str] = None) -> int:
         """
         Weist allen Gesichtern eines Personen-Clusters einen Klarnamen zu.
-        Aktualisiert den Payload in Qdrant (sowohl in archive_faces als auch in archive_images).
+        Aktualisiert den Payload in Qdrant (sowohl in archive_faces als auch in archive_images)
+        inklusive Revisionsdaten (labeled_at, labeled_by, previous_labels, curation_status).
         """
         clean_label = label.strip()
 
@@ -648,10 +678,32 @@ class ClusteringService:
         if not point_ids:
             return 0
 
-        # 1. Label & kuratorischen Status in archive_faces aktualisieren
+        now_iso = datetime.now().isoformat()
+        curator_user = labeled_by or "curator"
+
+        # Vorherige Labels sammeln
+        cluster_prev_labels: List[str] = []
+        for r in records:
+            p = r.payload or {}
+            existing_lbl = (p.get("label") or "").strip()
+            existing_prev = p.get("previous_labels") or []
+            if isinstance(existing_prev, list):
+                for prev in existing_prev:
+                    if prev and prev not in cluster_prev_labels:
+                        cluster_prev_labels.append(prev)
+            if existing_lbl and existing_lbl != clean_label and existing_lbl not in cluster_prev_labels:
+                cluster_prev_labels.append(existing_lbl)
+
+        # 1. Label & Revisionsdaten in archive_faces aktualisieren
         self.qdrant.client.set_payload(
             collection_name=settings.COLLECTION_FACES,
-            payload={"label": clean_label, "curation_status": "VERIFIED"},
+            payload={
+                "label": clean_label,
+                "curation_status": "VERIFIED",
+                "labeled_at": now_iso,
+                "labeled_by": curator_user,
+                "previous_labels": cluster_prev_labels,
+            },
             points=point_ids,
         )
 
@@ -664,22 +716,31 @@ class ClusteringService:
         self._sync_parent_images_persons(parent_img_ids)
 
         logger.info(
-            "Cluster '%s' mit Label '%s' versehen (%d Gesichter, %d Bilder aktualisiert).",
+            "Cluster '%s' mit Label '%s' versehen (%d Gesichter, %d Bilder aktualisiert, Bearbeiter: %s).",
             cluster_id,
             clean_label,
             len(point_ids),
             len(parent_img_ids),
+            curator_user,
         )
-        # In SQLite persistieren für sofortige Verfügbarkeit in get_clusters()
+        # In SQLite persistieren für sofortige Verfügbarkeit in get_clusters() inkl. Revisionsdaten
         try:
-            metadata_db.upsert_cluster(cluster_id, name=clean_label, face_count=len(point_ids))
+            metadata_db.upsert_cluster(
+                cluster_id,
+                name=clean_label,
+                face_count=len(point_ids),
+                labeled_at=now_iso,
+                labeled_by=curator_user,
+                previous_labels=cluster_prev_labels,
+                curation_status="VERIFIED",
+            )
         except Exception as e:
             logger.warning("Konnte Cluster-Label nicht in SQLite synchronisieren: %s", e)
 
         self.invalidate_clusters_cache()
         return len(point_ids)
 
-    def label_face(self, face_id: str, label: str) -> Dict[str, Any]:
+    def label_face(self, face_id: str, label: str, labeled_by: Optional[str] = None) -> Dict[str, Any]:
         """
         Weist einem spezifischen Gesicht (face_id) einen Klarnamen zu.
         Falls das Gesicht bereits einem Cluster angehört, wird das gesamte Cluster benannt.
@@ -706,23 +767,39 @@ class ClusteringService:
 
         payload = records[0].payload or {}
         cluster_id = payload.get("cluster_id")
+        now_iso = datetime.now().isoformat()
+        curator_user = labeled_by or "curator"
 
         if cluster_id:
-            count = self.label_cluster(cluster_id=cluster_id, label=clean_label)
+            count = self.label_cluster(cluster_id=cluster_id, label=clean_label, labeled_by=curator_user)
             return {
                 "status": "success",
                 "face_id": face_id,
                 "cluster_id": cluster_id,
                 "label": clean_label,
                 "curation_status": "VERIFIED",
+                "labeled_at": now_iso,
+                "labeled_by": curator_user,
                 "updated_faces": count,
             }
         else:
             # Neues Cluster für dieses Einzelgesicht erzeugen
             new_cid = f"cluster_{str(face_id).replace('-', '')[:10]}"
+            existing_lbl = (payload.get("label") or "").strip()
+            prev_labels = list(payload.get("previous_labels") or [])
+            if existing_lbl and existing_lbl != clean_label and existing_lbl not in prev_labels:
+                prev_labels.append(existing_lbl)
+
             self.qdrant.client.set_payload(
                 collection_name=settings.COLLECTION_FACES,
-                payload={"cluster_id": new_cid, "label": clean_label, "curation_status": "VERIFIED"},
+                payload={
+                    "cluster_id": new_cid,
+                    "label": clean_label,
+                    "curation_status": "VERIFIED",
+                    "labeled_at": now_iso,
+                    "labeled_by": curator_user,
+                    "previous_labels": prev_labels,
+                },
                 points=[face_id],
             )
             parent_img_id = payload.get("parent_image_id")
@@ -730,7 +807,15 @@ class ClusteringService:
                 self._sync_parent_images_persons({parent_img_id})
 
             try:
-                metadata_db.upsert_cluster(new_cid, name=clean_label, face_count=1)
+                metadata_db.upsert_cluster(
+                    new_cid,
+                    name=clean_label,
+                    face_count=1,
+                    labeled_at=now_iso,
+                    labeled_by=curator_user,
+                    previous_labels=prev_labels,
+                    curation_status="VERIFIED",
+                )
             except Exception as e:
                 logger.warning("Konnte neues Einzel-Cluster nicht in SQLite speichern: %s", e)
 
@@ -740,6 +825,10 @@ class ClusteringService:
                 "face_id": face_id,
                 "cluster_id": new_cid,
                 "label": clean_label,
+                "curation_status": "VERIFIED",
+                "labeled_at": now_iso,
+                "labeled_by": curator_user,
+                "previous_labels": prev_labels,
                 "updated_faces": 1,
             }
 

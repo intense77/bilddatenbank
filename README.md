@@ -66,6 +66,37 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
 * **Recht auf Vergessenwerden & Synchronisation (Art. 17 DSGVO):**
   * Integrierte Pruning-Funktion (`indexer.py --prune` bzw. `POST /api/system/prune`) zur Bereinigung gelöschter Bestände.
   * Endpunkt zur punktgenauen Löschung einzelner Bild- und Gesichtsvektoren (`DELETE /images/record`).
+* **Kuratoren-Kollektionen & Virtuelle Ausstellungen:**
+  * Zusammenstellung thematischer Sammlungen (z. B. *„Kirchenbauten vor 1945“*, *„Porträtsammlung Bischof Sailer“*) mit Kuratorenhinweisen und Titelbild.
+  * Zuweisung per 1-Klick direkt über den Leuchttisch (`POST /api/archive/collections/{id}/items`) oder Freitextsuche.
+  * Export ganzer Kollektionen nach EAD3, LIDO 1.1, CSV-Findbuch oder PDF-Kontaktabzug.
+* **Stapel-Metadaten-Katalogisierung & Signatur-Sequenzierung:**
+  * Gleichzeitige Erschließung mehrerer ausgewählter Archivbilder über den modalen Stapel-Editor (`#batch-metadata-modal`).
+  * Automatische Zähler-Sequenzierung für Signaturen (`Archiv-2024-{seq:03d}` -> `Archiv-2024-001`, `Archiv-2024-002`, ...), gemeinsame Datierung, Fotograf, Urheberrechte und Schlagworte.
+* **Resilientes Ingest-Fehlerjournal (Reject Log) & Quarantäne:**
+  * Automatische Erkennung und Isolierung fehlerhafter, beschädigter oder nicht lesbarer Scans (Header-Korruption, Dateigröße 0, unbekannte Bildträger).
+  * Anzeige im Import-Tab (`#ingest-errors-card`) mit Fehlerkategorisierung, 1-Klick-Quarantäne-Verschiebung und Re-Scan nach Bereinigung.
+* **Automatisierte Online-Backups (SQLite & Vektordatenbank):**
+  * Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares `VACUUM INTO` für SQLite und automatische Aufrufe der Qdrant-Snapshot-API (`/collections/{name}/snapshots`).
+  * Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups) mit UI-Dashboard im Import-Tab (`#system-backups-card`).
+* **Findbuch-CSV/Excel-Synchronisation:**
+  * Nahtlose Übernahme bestehender Erschließungslisten aus Altsystemen (ACTApro, Faust, Augias, Excel).
+  * Interaktive Vorschau (`/api/archive/findbuch/preview`) mit automatischer Spaltenerkennung (Signatur, Titel, Datierung, etc.) und In-situ-Verknüpfung der Metadaten mit Archivbildern.
+* **Bistums-Gazetteer & Historische Georeferenzierung:**
+  * Integrierte Offline-Geodatenbank für Pfarreien, Dekanate, Kirchenbauten und GPS-Koordinaten.
+  * Automatische Orts- und Pfarreizuordnung mit interaktivem Filterbaum im Suchfrontend.
+* **Konservatorische Zustandsdokumentation & ICOM-Schadenskartierung:**
+  * Erfassung historischer Schadensmuster (*Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Vergilbung, Verschmutzung*).
+  * Visuelle Bounding-Box-Schadenskartierung direkt im Bildmodal mit farbigen Konturen.
+  * DIN EN 16095 / ICOM-CC Erhaltungsstufen I (Stabil) bis IV (Akut gefährdet / Quarantäne) und standardkonformer Export in PREMIS 3.0 (`<premis:preservationLevel>`).
+* **Biografisches Lebenszeit-Tracking & Altersinvariante Porträt-Vorschläge:**
+  * Chronologischer Lebenszeitstrahl für historische Persönlichkeiten mit automatischer Lebensalters-Berechnung (`image_year - birth_year`) und klerikalen Lebensphasen (*Alumnus/Priesterseminar, Priesterjahre, Bischofsamt, Altersphase*).
+  * Altersinvariante KI-Vorschläge (Cross-Decade Matching): Erkennt automatisch Porträts derselben Person über Jahrzehnte hinweg mit 1-Klick-Zusammenführung.
+* **Revisionsdaten & Historie bei Personen-Clustern:**
+  * Lückenloses Tracking von Bearbeiter (`labeled_by`), Zeitstempel (`labeled_at`) und Namenshistorie (`previous_labels`) bei Personenumbenennungen mit Anzeige im Detail-Header.
+* **Nativer Linux-Kernel-CIFS-Mount statt Desktop-GVFS:**
+  * Bereitstellung des Einrichtungsassistenten `scripts/mount_archive_cifs.sh` und der Administrationsanleitung `docs/cifs_nas_einbindung.md` zur Vermeidung von FUSE-D-State-Hängern bei Netzlaufwerken.
+  * Leitfaden `docs/performance_tuning.md` für optimale Batch-Größen auf Standard-Büro-PCs ohne GPU.
 * **Sicherheit:**
   * Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (`app/core/security.py`) bei allen Bild- und Metadaten-Endpunkten.
   * Beschränkte CORS-Origins über Konfiguration (`CORS_ORIGINS`).
@@ -232,6 +263,23 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | `GET` / `POST` | `/api/fixity/premis` | PREMIS 3.0 XML-Export für Einzelbilder oder Sammelmappen. |
 | `POST` | `/api/auth/login` | Session-Login mit rollenbasierter Zugriffskontrolle (RBAC). |
 | `GET` | `/api/auth/me` | Abruf der aktuellen Benutzerrolle (`viewer`, `curator`, `admin`). |
+| `GET` / `POST` | `/api/archive/collections` | Kuratoren-Kollektionen: Anlegen und Auflisten thematischer Sammlungen. |
+| `POST` | `/api/archive/collections/{id}/items` | Hinzufügen von Bildern zu einer Sammlung (auch im Stapel). |
+| `POST` | `/api/archive/metadata/batch` | Stapel-Metadatenkatalogisierung & Signatur-Sequenzierung. |
+| `GET` | `/api/system/ingest-errors` | Reject Log: Fehlerjournal beschädigter oder nicht lesbarer Scans. |
+| `POST` | `/api/system/ingest-errors/{id}/quarantine` | Verschieben einer fehlerhaften Datei in den Quarantäne-Ordner. |
+| `POST` | `/api/system/backup` | Manuelle Auslösung eines atomaren Online-Backups (SQLite + Qdrant). |
+| `GET` | `/api/system/backups` | Übersicht aller vorhandenen SQLite- und Vektor-Snapshots. |
+| `POST` | `/api/archive/findbuch/preview` | Vorschau & Spaltenerkennung beim CSV/Excel-Findbuch-Import. |
+| `POST` | `/api/archive/findbuch/sync` | In-situ Synchronisation von Erschließungsdaten aus Findbüchern. |
+| `GET` | `/api/archive/gazetteer/parishes` | Abruf historischer Bistums-Pfarreien, Dekanate und GPS-Koordinaten. |
+| `GET` | `/api/archive/conservation/damages` | Abruf aller kartierten Schadensmuster für ein Archivbild. |
+| `POST` | `/api/archive/conservation/damages` | Neue Bounding-Box Schadensannotation (Silberspiegelung, Essigsäure, etc.). |
+| `POST` | `/api/archive/conservation/status` | Festlegen von DIN EN 16095 / ICOM-CC Erhaltungsstufe (I bis IV). |
+| `GET` | `/api/archive/conservation/summary` | Archivweite Schadens- und Erhaltungsstufen-Statistik. |
+| `GET` / `POST` | `/api/archive/persons/{id}/biography` | Biografische Lebensdaten (Geburt, Weihe, Tod, GND) eines Personen-Clusters. |
+| `GET` | `/api/archive/persons/{id}/timeline` | Chronologischer Porträt-Zeitstrahl mit berechnetem Lebensalter. |
+| `GET` | `/api/archive/persons/lifeline-suggestions` | Altersinvariante Porträt-Vorschläge über Dekaden hinweg. |
 
 ---
 

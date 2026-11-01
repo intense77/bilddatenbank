@@ -5,10 +5,13 @@
 
 import { escapeHtml } from './utils.js';
 import { showToast, showConfirmModal, showUndoToast } from './dialogs.js';
+import { api } from './api.js';
 
 export const LIGHTBOX_STORAGE_KEY = 'archive_lightbox_items';
 export const LIGHTBOX_TITLE_KEY = 'archive_lightbox_project_title';
 export let lightboxItems = [];
+export let activeCollectionId = null;
+export let availableCollections = [];
 
 /**
  * Lädt den Zustand des Leuchttischs aus dem localStorage.
@@ -27,6 +30,7 @@ export function loadLightboxState() {
   if (titleInput) {
     titleInput.value = localStorage.getItem(LIGHTBOX_TITLE_KEY) || '';
   }
+  loadCollectionsList();
 }
 
 /**
@@ -322,7 +326,9 @@ export function renderLightboxView() {
 
   lightboxItems.forEach((item, idx) => {
     const card = document.createElement('div');
-    card.className = 'group bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-xl overflow-hidden shadow-lg transition-all flex flex-col justify-between';
+    const isSel = typeof isItemSelected === 'function' && isItemSelected(item.file_path);
+    const selClass = isSel ? ' ring-2 ring-amber-500 bg-amber-500/5' : '';
+    card.className = `group bg-slate-900 border border-slate-800 hover:border-amber-500/40 rounded-xl overflow-hidden shadow-lg transition-all flex flex-col justify-between${selClass}`;
 
     const safePath = encodeURIComponent(item.file_path);
     const displayName = item.title || item.file_name;
@@ -350,10 +356,21 @@ export function renderLightboxView() {
           <span class="absolute top-2 left-2 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500 text-slate-950 shadow-md">
             #${idx + 1}
           </span>
+          <!-- Mehrfachauswahl Checkbox oben rechts -->
+          <button
+            type="button"
+            data-path="${escapeHtml(item.file_path)}"
+            onclick="event.stopPropagation(); toggleItemSelection('${escapeHtml(item.file_path).replace(/'/g, "\\'")}', null, this)"
+            class="selection-checkbox-btn absolute top-2 right-2 p-1.5 rounded-lg border text-xs transition-all shadow-md backdrop-blur-sm z-30 ${isSel ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold opacity-100 cursor-pointer' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-slate-800 cursor-pointer'}"
+            title="${isSel ? 'Markierung aufheben' : 'Für Mehrfachauswahl markieren'}"
+          >
+            <span>${isSel ? '✓' : '☐'}</span>
+          </button>
+          <!-- Verlustfreies Drehen Button unten rechts -->
           <button
             type="button"
             onclick="rotateLightboxCardImage(event, '${escapeHtml(item.file_path).replace(/'/g, "\\'")}', 90, ${idx})"
-            class="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-slate-300 border border-slate-700/80 transition-all shadow-md backdrop-blur-sm z-20 cursor-pointer"
+            class="absolute bottom-2 right-2 p-1.5 rounded-lg bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-slate-300 border border-slate-700/80 transition-all shadow-md backdrop-blur-sm z-20 cursor-pointer opacity-0 group-hover:opacity-100"
             title="Bild 90° im Uhrzeigersinn drehen (verlustfrei)"
           >
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -717,6 +734,411 @@ export async function exportLightboxLidoXml() {
   } catch (err) {
     console.error('Fehler beim LIDO-Export:', err);
     showToast(`LIDO-Export fehlgeschlagen: ${err.message}`, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+export async function exportLightboxPremisXml() {
+  if (lightboxItems.length === 0) {
+    showToast('Fügen Sie zuerst Bilder zum Leuchttisch hinzu.', true);
+    return;
+  }
+
+  const btn = document.getElementById('lightbox-export-premis-btn');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="animate-spin inline-block">⏳</span> <span>Exportiere...</span>';
+  }
+
+  try {
+    showToast(`Generiere PREMIS 3.0 XML für ${lightboxItems.length} Masterscans...`, false);
+    const paths = lightboxItems.map(it => it.file_path).filter(Boolean);
+
+    const res = await fetch('/api/fixity/premis/export', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths })
+    });
+
+    if (!res.ok) throw new Error(`Server-Fehler beim PREMIS-Export (${res.status})`);
+
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+    const now = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    a.download = `PREMIS_Archive_${now}.xml`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(downloadUrl);
+    a.remove();
+
+    showToast(`✓ PREMIS 3.0 Dossier (${paths.length} Objekte) erfolgreich exportiert!`, false);
+  } catch (err) {
+    console.error('Fehler beim PREMIS-Export:', err);
+    showToast(`PREMIS-Export fehlgeschlagen: ${err.message}`, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHtml;
+    }
+  }
+}
+
+// ------------------ Persistente Kuratoren-Mappen (Collections) ------------------
+
+export async function loadCollectionsList() {
+  const select = document.getElementById('lightbox-collection-select');
+  if (!select) return;
+
+  try {
+    const list = await api.get('/api/collections');
+    availableCollections = Array.isArray(list) ? list : [];
+
+    select.innerHTML = '';
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = '📁 Lokale Sitzung (temporär)';
+    select.appendChild(defaultOpt);
+
+    availableCollections.forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.id;
+      opt.textContent = `📁 ${c.name} (${c.item_count} ${c.item_count === 1 ? 'Bild' : 'Bilder'})`;
+      if (activeCollectionId === c.id) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+
+    if (activeCollectionId && !availableCollections.some(c => c.id === activeCollectionId)) {
+      activeCollectionId = null;
+      select.value = '';
+    }
+  } catch (err) {
+    console.error('Fehler beim Laden der Kuratoren-Mappen:', err);
+  }
+}
+
+export async function handleCollectionSelectChange(collId) {
+  if (!collId) {
+    activeCollectionId = null;
+    loadLightboxState();
+    renderLightboxView();
+    showToast('Zurück zur lokalen Arbeitsmappe gewechselt.', false);
+    return;
+  }
+  await loadCollection(collId);
+}
+
+export async function loadCollection(collId) {
+  try {
+    showToast('Lade Kuratoren-Mappe...', false);
+    const coll = await api.get(`/api/collections/${collId}`);
+    if (!coll) throw new Error('Mappe nicht gefunden.');
+
+    activeCollectionId = coll.id;
+    lightboxItems = (coll.items || []).map(it => ({
+      file_path: it.file_path,
+      file_name: it.file_name || (it.file_path ? it.file_path.split('/').pop() : 'Unbekannt'),
+      title: it.title || null,
+      date: it.date || null,
+      creator: it.creator || null,
+      signature: it.signature || null,
+      persons: Array.isArray(it.persons) ? it.persons : (it.persons ? [it.persons] : []),
+      notes: it.collection_item_notes || it.description || '',
+      added_at: it.item_added_at || Date.now(),
+    }));
+
+    const titleInput = document.getElementById('lightbox-project-title');
+    if (titleInput) {
+      titleInput.value = coll.name || '';
+    }
+
+    updateLightboxBadge();
+    renderLightboxView();
+
+    const select = document.getElementById('lightbox-collection-select');
+    if (select) {
+      select.value = coll.id;
+    }
+
+    showToast(`✓ Mappe "${coll.name}" geladen (${lightboxItems.length} Bilder).`, false);
+  } catch (err) {
+    console.error('Fehler beim Laden der Mappe:', err);
+    showToast(`Laden der Mappe fehlgeschlagen: ${err.message}`, true);
+  }
+}
+
+export function openSaveCollectionModal() {
+  if (lightboxItems.length === 0) {
+    showToast('Fügen Sie zuerst Bilder zum Leuchttisch hinzu.', true);
+    return;
+  }
+
+  const modal = document.getElementById('save-collection-modal');
+  if (!modal) return;
+
+  const titleInput = document.getElementById('lightbox-project-title');
+  const currentTitle = (titleInput && titleInput.value.trim()) || '';
+
+  const nameInput = document.getElementById('save-collection-name');
+  if (nameInput) {
+    nameInput.value = currentTitle || (activeCollectionId ? '' : 'Neue Kuratoren-Mappe');
+  }
+
+  const descInput = document.getElementById('save-collection-desc');
+  if (descInput) {
+    const activeColl = availableCollections.find(c => c.id === activeCollectionId);
+    descInput.value = (activeColl && activeColl.description) || '';
+  }
+
+  const updateOption = document.getElementById('save-collection-mode-update-container');
+  const updateRadio = document.getElementById('save-collection-mode-update');
+  const newRadio = document.getElementById('save-collection-mode-new');
+
+  if (activeCollectionId) {
+    if (updateOption) updateOption.classList.remove('hidden');
+    if (updateRadio) updateRadio.checked = true;
+  } else {
+    if (updateOption) updateOption.classList.add('hidden');
+    if (newRadio) newRadio.checked = true;
+  }
+
+  modal.classList.remove('hidden');
+  if (nameInput) nameInput.focus();
+}
+
+export function closeSaveCollectionModal() {
+  const modal = document.getElementById('save-collection-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+export async function handleSaveCollectionSubmit(event) {
+  if (event) event.preventDefault();
+
+  const nameInput = document.getElementById('save-collection-name');
+  const name = nameInput ? nameInput.value.trim() : '';
+  if (!name) {
+    showToast('Bitte geben Sie einen Namen für die Mappe ein.', true);
+    return;
+  }
+
+  const descInput = document.getElementById('save-collection-desc');
+  const description = descInput ? descInput.value.trim() : '';
+
+  const updateRadio = document.getElementById('save-collection-mode-update');
+  const isUpdate = activeCollectionId && updateRadio && updateRadio.checked;
+
+  try {
+    if (isUpdate) {
+      showToast('Aktualisiere Mappe...', false);
+      await api.put(`/api/collections/${activeCollectionId}/items`, { items: lightboxItems });
+      await api.patch(`/api/collections/${activeCollectionId}`, { name, description });
+      showToast(`✓ Mappe "${name}" erfolgreich aktualisiert!`, false);
+    } else {
+      showToast('Speichere neue Mappe...', false);
+      const res = await api.post('/api/collections', {
+        name,
+        description,
+        items: lightboxItems,
+      });
+      activeCollectionId = res.id;
+      showToast(`✓ Kuratoren-Mappe "${name}" dauerhaft gespeichert!`, false);
+    }
+
+    const titleInput = document.getElementById('lightbox-project-title');
+    if (titleInput) titleInput.value = name;
+
+    await loadCollectionsList();
+    closeSaveCollectionModal();
+  } catch (err) {
+    console.error('Fehler beim Speichern der Mappe:', err);
+    showToast(`Speichern fehlgeschlagen: ${err.message}`, true);
+  }
+}
+
+export async function openManageCollectionsModal() {
+  const modal = document.getElementById('manage-collections-modal');
+  if (!modal) return;
+
+  modal.classList.remove('hidden');
+  await renderManageCollectionsList();
+}
+
+export function closeManageCollectionsModal() {
+  const modal = document.getElementById('manage-collections-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+export async function renderManageCollectionsList() {
+  const container = document.getElementById('manage-collections-list');
+  if (!container) return;
+
+  container.innerHTML = '<div class="text-center py-6 text-slate-400">Lade Mappen...</div>';
+
+  try {
+    const list = await api.get('/api/collections');
+    availableCollections = Array.isArray(list) ? list : [];
+
+    if (availableCollections.length === 0) {
+      container.innerHTML = `
+        <div class="text-center py-8 text-slate-400">
+          <span class="text-3xl block mb-2">📁</span>
+          <span>Bisher keine persistenten Kuratoren-Mappen gespeichert.</span>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = availableCollections.map(c => {
+      const isCurrent = activeCollectionId === c.id;
+      const formattedDate = c.updated_at ? new Date(c.updated_at).toLocaleDateString('de-DE') : 'k.A.';
+      return `
+        <div class="bg-slate-950 border ${isCurrent ? 'border-amber-500/50 bg-amber-500/5' : 'border-slate-800'} rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-base font-semibold text-slate-100 truncate">${escapeHtml(c.name)}</span>
+              ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold">AKTIV</span>' : ''}
+            </div>
+            ${c.description ? `<p class="text-xs text-slate-400 mt-1 line-clamp-2">${escapeHtml(c.description)}</p>` : ''}
+            <div class="flex items-center gap-3 text-[11px] text-slate-500 mt-1.5 font-mono">
+              <span>🖼️ ${c.item_count} ${c.item_count === 1 ? 'Bild' : 'Bilder'}</span>
+              <span>•</span>
+              <span>Aktualisiert: ${formattedDate}</span>
+              ${c.created_by ? `<span>• Von: ${escapeHtml(c.created_by)}</span>` : ''}
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <button type="button" onclick="handleLoadCollectionFromManage('${c.id}')"
+              class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+              title="Diese Mappe auf den Leuchttisch laden">
+              <span>📂</span>
+              <span>Öffnen</span>
+            </button>
+            <button type="button" onclick="exportPublicationZip('${c.id}')"
+              class="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+              title="Druckerei- & Publikations-ZIP mit Master-Originalen und Bildnachweis herunterladen">
+              <span>📦</span>
+              <span>Druckerei-ZIP</span>
+            </button>
+            <button type="button" onclick="deleteCollectionConfirm('${c.id}', '${escapeHtml(c.name)}')"
+              class="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-xs transition"
+              title="Mappe löschen">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+              </svg>
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('Fehler bei renderManageCollectionsList:', err);
+    container.innerHTML = `<div class="text-rose-400 text-center py-4 text-xs">Fehler beim Laden: ${err.message}</div>`;
+  }
+}
+
+export async function handleLoadCollectionFromManage(collId) {
+  closeManageCollectionsModal();
+  await loadCollection(collId);
+}
+
+export function deleteCollectionConfirm(collId, collName) {
+  showConfirmModal(
+    'Mappe löschen',
+    `Möchten Sie die Kuratoren-Mappe "${collName}" wirklich löschen? Die Master-Originale im Archiv bleiben dabei vollständig unverändert.`,
+    async () => {
+      try {
+        await api.delete(`/api/collections/${collId}`);
+        showToast(`Mappe "${collName}" gelöscht.`, false);
+        if (activeCollectionId === collId) {
+          activeCollectionId = null;
+          loadLightboxState();
+          renderLightboxView();
+        }
+        await loadCollectionsList();
+        await renderManageCollectionsList();
+      } catch (err) {
+        showToast(`Löschen fehlgeschlagen: ${err.message}`, true);
+      }
+    }
+  );
+}
+
+export async function exportPublicationZip(collectionId = null) {
+  let targetId = collectionId || activeCollectionId;
+
+  if (!targetId) {
+    if (lightboxItems.length === 0) {
+      showToast('Fügen Sie zuerst Bilder zum Leuchttisch hinzu.', true);
+      return;
+    }
+    const titleInput = document.getElementById('lightbox-project-title');
+    const folderTitle = (titleInput && titleInput.value.trim()) || 'Publikations-Paket';
+    try {
+      showToast('Erstelle Kuratoren-Mappe für den Publikations-Export...', false);
+      const res = await api.post('/api/collections', {
+        name: folderTitle,
+        description: 'Automatisch aus Leuchttisch exportiert',
+        items: lightboxItems,
+      });
+      targetId = res.id;
+      activeCollectionId = res.id;
+      await loadCollectionsList();
+    } catch (e) {
+      showToast(`Konnte Export-Mappe nicht initialisieren: ${e.message}`, true);
+      return;
+    }
+  }
+
+  const btn = document.getElementById('lightbox-export-publication-btn');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="animate-spin inline-block">⏳</span> <span>Paketiere Master & Bildnachweis...</span>';
+  }
+
+  try {
+    showToast('Erstelle druckfertiges Publikations-Paket (Masterscans, PDF & CSV)...', false);
+
+    const res = await fetch(`/api/collections/${targetId}/export-publication-zip?archive_name=Historisches%20Bildarchiv`, {
+      method: 'GET',
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Server-Fehler beim Export (${res.status}): ${errText}`);
+    }
+
+    const blob = await res.blob();
+    const downloadUrl = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = downloadUrl;
+
+    const disposition = res.headers.get('Content-Disposition');
+    let filename = 'Publikationspaket.zip';
+    if (disposition && disposition.includes('filename=')) {
+      const match = disposition.match(/filename="?([^"]+)"?/);
+      if (match && match[1]) filename = match[1];
+    }
+
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(downloadUrl);
+    a.remove();
+
+    showToast('✓ Druckerei- & Publikations-Paket (ZIP) erfolgreich heruntergeladen!', false);
+  } catch (err) {
+    console.error('Fehler beim Publikations-Export:', err);
+    showToast(`Publikations-Export fehlgeschlagen: ${err.message}`, true);
   } finally {
     if (btn) {
       btn.disabled = false;

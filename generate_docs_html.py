@@ -5,11 +5,17 @@ und responsive HTML-Dateien für die Weitergabe und das Offline-Webinterface.
 """
 
 import re
+import sys
 import shutil
 from pathlib import Path
-import markdown
 
 ROOT_DIR = Path(__file__).resolve().parent
+site_packages = ROOT_DIR / ".venv/lib/python3.11/site-packages"
+if site_packages.exists() and str(site_packages) not in sys.path:
+    sys.path.insert(0, str(site_packages))
+
+import markdown
+
 STATIC_DIR = ROOT_DIR / "static"
 
 DOCS = [

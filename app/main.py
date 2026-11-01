@@ -89,6 +89,7 @@ from app.api.routes.archive import router as archive_router
 from app.api.routes.iiif import router as iiif_router
 from app.api.network import router as network_router
 from app.api.thesaurus import router as thesaurus_router
+from app.api.routes.collections import router as collections_router
 
 app.include_router(api_router)
 app.include_router(auth_router)
@@ -97,6 +98,7 @@ app.include_router(search_router)
 app.include_router(archive_router)
 app.include_router(network_router)
 app.include_router(thesaurus_router)
+app.include_router(collections_router)
 
 
 @app.get("/api")

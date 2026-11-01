@@ -326,6 +326,45 @@
               </div>
             </div>
 
+            <!-- 4. Territoriale Zuordnung & Sakraler Baukörper (Kapitel 18) -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+              <div>
+                <label for="facet-diocese-input" class="block text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                  <span>🏛️</span> <span>Bistum / Territorium:</span>
+                </label>
+                <div class="relative">
+                  <input type="text" id="facet-diocese-input" list="facet-dioceses-datalist" placeholder="Alle Bistümer / z. B. Regensburg..." onchange="handleFacetChanged()"
+                    class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+                  <datalist id="facet-dioceses-datalist"></datalist>
+                </div>
+              </div>
+
+              <div>
+                <label for="facet-building-type-select" class="block text-[11px] font-medium text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                  <span>⛪</span> <span>Sakraler Baukörper:</span>
+                </label>
+                <div class="relative">
+                  <select id="facet-building-type-select" onchange="handleFacetChanged()"
+                    class="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-xs sm:text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+                    <option value="">Alle Sakral-Baukörper</option>
+                    <option value="kathedrale">🏛️ Kathedrale / Bischofskirche</option>
+                    <option value="basilika">⛪ Basilika / Stiftskirche</option>
+                    <option value="pfarrkirche">⛪ Pfarrkirche</option>
+                    <option value="klosterkirche">🏰 Klosterkirche</option>
+                    <option value="wallfahrtskirche">🌟 Wallfahrtskirche</option>
+                    <option value="kapelle">🕯️ Kapelle</option>
+                    <option value="kirchturm">🗼 Kirchturm / Glockenturm</option>
+                    <option value="fassade">🏛️ Kirchenfassade / Westwerk</option>
+                    <option value="portal">🚪 Kirchenportal / Hauptportal</option>
+                    <option value="hochaltar">✨ Hochaltar</option>
+                    <option value="seitenaltar">🕯️ Seitenaltar</option>
+                    <option value="krypta">✝️ Krypta</option>
+                    <option value="deckenfresko">🎨 Deckenfresko</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
             <!-- Anwenden Button -->
             <div class="mt-3.5 pt-3 border-t border-slate-800/60 flex items-center justify-between">
               <span id="facets-status-text" class="text-xs text-slate-400">Keine Filter aktiv</span>
@@ -382,10 +421,16 @@
               <!-- Filter Pills injected here -->
             </div>
             <button id="add-all-results-to-lightbox-btn" type="button" onclick="addAllCurrentResultsToLightbox()"
-              class="hidden px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-400 text-xs font-medium border border-slate-700 transition flex items-center gap-1.5 shadow-sm ml-2"
+              class="hidden px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-400 text-xs font-medium border border-slate-700 transition flex items-center gap-1.5 shadow-sm ml-2 cursor-pointer"
               title="Alle gefundenen Bilder auf den Leuchttisch legen">
               <span>💡</span>
               <span>Alle auf Leuchttisch</span>
+            </button>
+            <button id="select-all-results-btn" type="button" onclick="selectAllSearchResults()"
+              class="hidden px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-400 text-xs font-medium border border-slate-700 transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Alle gefundenen Bilder für die Stapelbearbeitung markieren">
+              <span>☑️</span>
+              <span>Alle markieren</span>
             </button>
           </div>
           <span id="results-query" class="font-mono text-amber-400/90 truncate max-w-xs sm:max-w-md"></span>
@@ -561,6 +606,10 @@
                 <span id="cd-named-badge" class="hidden px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-medium tracking-wide">✓ Benannt</span>
               </h3>
               <p id="cd-stats" class="text-xs text-slate-400 font-mono">0 Vorkommen im Archiv</p>
+              <div id="cd-revision-info" class="hidden flex items-center gap-2 mt-1 text-[11px] text-slate-400">
+                <span id="cd-curation-badge" class="px-1.5 py-0.5 rounded font-medium text-[10px] tracking-wider uppercase">KI_AUTO</span>
+                <span id="cd-curation-text"></span>
+              </div>
             </div>
           </div>
 
@@ -582,13 +631,21 @@
 
             <!-- Merge Button -->
             <button type="button" onclick="openMergeClusterModal()"
-              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-600 rounded-xl text-xs sm:text-sm font-medium transition flex items-center gap-1.5 shadow-sm whitespace-nowrap"
+              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 hover:border-slate-600 rounded-xl text-xs sm:text-sm font-medium transition flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
               title="Dieses Cluster mit einem anderen zusammenführen">
               <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
               </svg>
               <span>Zusammenführen</span>
+            </button>
+
+            <!-- Biografischer Lebenszeitstrahl Button (Kapitel 22) -->
+            <button type="button" onclick="window.openActiveClusterLifeline && window.openActiveClusterLifeline()"
+              class="auth-require-curator px-3.5 py-2 bg-purple-950/70 hover:bg-purple-900/90 text-purple-200 border border-purple-500/40 hover:border-purple-400 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 shadow-sm whitespace-nowrap cursor-pointer"
+              title="Biografischen Lebenszeitstrahl und Porträt-Chronologie über Jahrzehnte hinweg öffnen">
+              <span>⏳</span>
+              <span>Lebenszeitstrahl</span>
             </button>
           </div>
         </div>
@@ -908,6 +965,239 @@
         </div>
       </div>
 
+      <!-- ================= Reject-Dashboard & Fehlerprotokoll (Kapitel 12) ================= -->
+      <div id="reject-dashboard-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center text-xl font-bold">
+              ⚠️
+            </div>
+            <div>
+              <h3 class="text-base font-semibold text-slate-100 flex items-center gap-2">
+                <span>Übersprungene &amp; fehlerhafte Dateien (Reject-Dashboard)</span>
+                <span id="ingest-errors-badge" class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono text-xs font-bold">0 Fehler</span>
+              </h3>
+              <p class="text-xs text-slate-400">
+                Lückenloses Reject-Protokoll beschädigter oder geschützter Bilddateien nach Kapitel 12 mit 1-Klick-Wiederholungsversuch.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center rounded-lg bg-slate-950 p-1 border border-slate-800 text-xs">
+              <button type="button" id="reject-filter-unresolved-btn" onclick="toggleRejectFilter(true)"
+                class="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 transition cursor-pointer">
+                Nur ungelöste
+              </button>
+              <button type="button" id="reject-filter-all-btn" onclick="toggleRejectFilter(false)"
+                class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition cursor-pointer">
+                Alle anzeigen
+              </button>
+            </div>
+            <button type="button" onclick="loadIngestErrors()"
+              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center gap-1.5 border border-slate-700 cursor-pointer"
+              title="Fehlerprotokoll neu laden">
+              <span>🔄</span>
+              <span>Aktualisieren</span>
+            </button>
+            <button type="button" onclick="clearResolvedIngestErrors()"
+              class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-rose-400 text-xs font-medium transition flex items-center gap-1 border border-slate-700 cursor-pointer"
+              title="Bereits als gelöst markierte Einträge endgültig aus dem Protokoll entfernen">
+              <span>🧹</span>
+              <span>Gelöste aufräumen</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Ingest Errors Table Container -->
+        <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/40">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="text-[11px] uppercase tracking-wider text-slate-400 bg-slate-950/80 border-b border-slate-800">
+              <tr>
+                <th class="px-4 py-3 font-semibold">Status / Typ</th>
+                <th class="px-4 py-3 font-semibold">Dateiname &amp; Pfad</th>
+                <th class="px-4 py-3 font-semibold">Fehlerursache</th>
+                <th class="px-4 py-3 font-semibold">Zeitpunkt</th>
+                <th class="px-4 py-3 font-semibold text-right">Aktionen</th>
+              </tr>
+            </thead>
+            <tbody id="ingest-errors-tbody" class="divide-y divide-slate-800/60 font-mono">
+              <tr>
+                <td colspan="5" class="px-4 py-6 text-center text-slate-500 font-sans">Lade Fehlerprotokoll...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- ================= Datensicherheit & Online-Snapshots (Kapitel 29) ================= -->
+      <div id="system-backups-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center text-xl font-bold">
+              🛡️
+            </div>
+            <div>
+              <h3 class="text-base font-semibold text-slate-100 flex items-center gap-2">
+                <span>Datensicherheit &amp; Online-Snapshots (SQLite WAL &amp; Qdrant)</span>
+                <span id="backups-total-badge" class="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono text-xs font-bold">0 Snapshots</span>
+              </h3>
+              <p class="text-xs text-slate-400">
+                Atomare, unterbrechungsfreie Metadaten-Sicherungen im laufenden Betrieb mit automatischer 7-Tage- / 4-Wochen-Rotationsrichtlinie.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="triggerSystemBackup()" id="trigger-backup-btn"
+              class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs transition shadow-lg shadow-emerald-950/40 flex items-center gap-2 cursor-pointer">
+              <span>💾</span>
+              <span>Jetzt Snapshot erstellen</span>
+            </button>
+            <button type="button" onclick="loadSystemBackups()"
+              class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition flex items-center gap-1.5 border border-slate-700 cursor-pointer"
+              title="Snapshots neu laden">
+              <span>🔄</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Snapshot Stats Overview -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
+            <div class="text-[11px] text-slate-500 uppercase tracking-wider font-mono">Letzter Snapshot</div>
+            <div id="backup-stat-last-time" class="text-sm font-semibold text-slate-200 mt-1">Noch keine Sicherung</div>
+          </div>
+          <div class="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
+            <div class="text-[11px] text-slate-500 uppercase tracking-wider font-mono">Vorhandene Sicherungen</div>
+            <div id="backup-stat-count" class="text-sm font-semibold text-emerald-400 mt-1 font-mono">0</div>
+          </div>
+          <div class="p-3 bg-slate-950/60 rounded-xl border border-slate-800/80">
+            <div class="text-[11px] text-slate-500 uppercase tracking-wider font-mono">Gesamter Speicherplatz</div>
+            <div id="backup-stat-size" class="text-sm font-semibold text-slate-200 mt-1 font-mono">0 B</div>
+          </div>
+        </div>
+
+        <!-- Backups List -->
+        <div class="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/40">
+          <table class="w-full text-left text-xs text-slate-300">
+            <thead class="text-[11px] uppercase tracking-wider text-slate-400 bg-slate-950/80 border-b border-slate-800">
+              <tr>
+                <th class="px-4 py-3 font-semibold">Snapshot-Datei</th>
+                <th class="px-4 py-3 font-semibold">Typ</th>
+                <th class="px-4 py-3 font-semibold">Erstellt am</th>
+                <th class="px-4 py-3 font-semibold text-right">Dateigröße</th>
+              </tr>
+            </thead>
+            <tbody id="system-backups-tbody" class="divide-y divide-slate-800/60 font-mono">
+              <tr>
+                <td colspan="4" class="px-4 py-6 text-center text-slate-500 font-sans">Lade Snapshots...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      <!-- ================= 21. Archivische Findbuch-Synchronisation (Kapitel 21) ================= -->
+      <div id="findbuch-sync-card" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center text-xl font-bold">
+              📖
+            </div>
+            <div>
+              <h3 class="text-base font-semibold text-slate-100 flex items-center gap-2">
+                <span>Archivische Findbuch-Synchronisation</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 font-mono text-[10px] font-bold">100% Read-Only</span>
+              </h3>
+              <p class="text-xs text-slate-400">
+                Gleichen Sie analoge oder digitale Findbücher (CSV, TSV, EAD3-XML) deklarativ mit Bilddateien auf dem Server ab – ohne Verschieben oder Duplizieren.
+              </p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <label for="findbuch-file-input"
+              class="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 shadow-md shadow-cyan-600/20">
+              <span>📂</span> <span>Findbuch auswählen…</span>
+            </label>
+            <input type="file" id="findbuch-file-input" accept=".csv,.tsv,.xml,.ead,.txt" class="hidden" onchange="window.handleFindbuchFileSelected && window.handleFindbuchFileSelected(event)">
+          </div>
+        </div>
+
+        <!-- Dateiauswahl & Abgleich-Einstellungen -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-slate-950 p-4 rounded-xl border border-slate-800">
+          <div class="md:col-span-5 flex items-center gap-2.5">
+            <span class="text-xs text-slate-400">Ausgewählt:</span>
+            <span id="findbuch-selected-filename" class="text-xs font-mono font-semibold text-cyan-300 bg-slate-900 px-3 py-1.5 rounded-lg border border-slate-800 truncate">
+              Keine Datei gewählt
+            </span>
+          </div>
+
+          <div class="md:col-span-4 flex items-center gap-2">
+            <label for="findbuch-strategy-select" class="text-xs text-slate-400 whitespace-nowrap">Abgleich nach:</label>
+            <select id="findbuch-strategy-select" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-cyan-500">
+              <option value="auto">Automatisch (Signatur, Altsignatur &amp; Dateiname)</option>
+              <option value="signature">Strikt: Nur Archivsignatur</option>
+              <option value="filename">Strikt: Nur Dateiname</option>
+            </select>
+          </div>
+
+          <div class="md:col-span-3 flex items-center justify-end gap-3">
+            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+              <input type="checkbox" id="findbuch-overwrite-checkbox" class="rounded bg-slate-900 border-slate-700 text-cyan-600 focus:ring-0">
+              <span>Überschreiben</span>
+            </label>
+            <button type="button" id="findbuch-preview-btn" onclick="window.previewFindbuchSync && window.previewFindbuchSync()" disabled
+              class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-cyan-400 text-xs font-semibold border border-slate-700 transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+              <span>🔍</span> <span>Abgleich prüfen</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="findbuch-status-text" class="text-xs text-cyan-400 font-mono"></div>
+
+        <!-- Vorschau-Ergebnis Container -->
+        <div id="findbuch-preview-container" class="hidden space-y-4 pt-2">
+          <!-- Stats Header -->
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
+            <div class="flex items-center gap-4 text-xs font-mono">
+              <div>
+                <span class="text-slate-400">Findbuch-Sätze:</span>
+                <span id="findbuch-stat-total" class="font-bold text-slate-200 ml-1">0</span>
+              </div>
+              <div class="w-[1px] h-3 bg-slate-800"></div>
+              <div>
+                <span class="text-slate-400">Zugeordnet:</span>
+                <span id="findbuch-stat-matched" class="font-bold text-emerald-400 ml-1">0</span>
+              </div>
+              <div class="w-[1px] h-3 bg-slate-800"></div>
+              <div>
+                <span class="text-slate-400">Ohne Bild:</span>
+                <span id="findbuch-stat-unmatched" class="font-bold text-slate-400 ml-1">0</span>
+              </div>
+            </div>
+
+            <button type="button" id="findbuch-apply-btn" onclick="window.applyFindbuchSync && window.applyFindbuchSync()"
+              class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-lg shadow-emerald-600/30 cursor-pointer">
+              <span>⚡</span> <span>Findbuch-Metadaten jetzt synchronisieren (Read-Only)</span>
+            </button>
+          </div>
+
+          <!-- Preview Table -->
+          <div class="overflow-x-auto rounded-xl border border-slate-800 max-h-72 overflow-y-auto">
+            <table class="w-full text-left text-xs text-slate-300">
+              <thead class="text-[11px] uppercase tracking-wider text-slate-400 bg-slate-950 sticky top-0 border-b border-slate-800">
+                <tr>
+                  <th class="px-4 py-3 font-semibold">Signatur</th>
+                  <th class="px-4 py-3 font-semibold">Zieldatei</th>
+                  <th class="px-4 py-3 font-semibold">Titel (Vorher → Nachher)</th>
+                  <th class="px-4 py-3 font-semibold">Match-Regel</th>
+                  <th class="px-4 py-3 font-semibold text-right">Konfidenz</th>
+                </tr>
+              </thead>
+              <tbody id="findbuch-preview-tbody" class="divide-y divide-slate-800/60">
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <!-- Registrierte Archiv-Ordner Übersicht -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-3">
         <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
@@ -1046,6 +1336,35 @@
           </div>
         </div>
 
+        <!-- Kuratoren-Mappen Verwaltung & Selektion -->
+        <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 bg-slate-950/80 border border-slate-800 rounded-xl">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-slate-400 font-medium flex items-center gap-1.5">
+              <span>📁</span>
+              <span>Aktive Mappe:</span>
+            </span>
+            <select id="lightbox-collection-select" onchange="handleCollectionSelectChange(this.value)"
+              class="px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-xs font-medium text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-xs sm:max-w-md">
+              <option value="">📁 Lokale Sitzung (temporär)</option>
+            </select>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openSaveCollectionModal()" id="lightbox-save-coll-btn"
+              class="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
+              title="Aktuellen Leuchttisch als persistente Kuratoren-Mappe in der Datenbank sichern">
+              <span>💾</span>
+              <span>Mappe sichern</span>
+            </button>
+            <button type="button" onclick="openManageCollectionsModal()" id="lightbox-manage-coll-btn"
+              class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1.5 shadow-sm"
+              title="Alle gespeicherten Kuratoren-Mappen durchsuchen, öffnen oder verwalten">
+              <span>📂</span>
+              <span>Mappen verwalten</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Mappen-Titel & Aktionsknöpfe -->
         <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-800/80">
           <div class="flex-1 relative">
@@ -1056,6 +1375,24 @@
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
+            <!-- Druckerei- & Publikations-ZIP Button -->
+            <button type="button" onclick="exportPublicationZip()"
+              id="lightbox-export-publication-btn"
+              class="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs sm:text-sm rounded-xl transition shadow-lg flex items-center gap-2 cursor-pointer"
+              title="Vollständiges Publikationspaket mit Master-Originalen, druckfähigem DIN A4 PDF-Bildnachweis und Redaktions-CSV herunterladen">
+              <span>📦</span>
+              <span>Druckerei-Paket (ZIP)</span>
+            </button>
+
+            <!-- Stapelbearbeitung Button -->
+            <button type="button" onclick="openBatchEditModal(window.lightboxItems.map(i => i.file_path))"
+              id="lightbox-batch-edit-btn"
+              class="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-400 border border-slate-700 rounded-xl text-xs sm:text-sm font-medium transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Metadaten für alle Bilder auf diesem Leuchttisch gemeinsam stapelbearbeiten">
+              <span>✏️</span>
+              <span>Mappe stapelbearbeiten</span>
+            </button>
+
             <!-- PDF Export Button -->
             <button type="button" onclick="openPdfExportModal()"
               id="lightbox-export-pdf-btn"
@@ -1624,6 +1961,7 @@
                 <div id="modal-bbox-wrapper" class="bbox-container select-none">
                   <img id="modal-img" src="" alt="Archivbild">
                   <!-- Bounding Boxes rendered dynamically -->
+                  <div id="modal-damage-overlay" class="absolute inset-0 pointer-events-none z-10"></div>
 
                   <!-- Crop Mode Overlay & Selection Box -->
                   <div id="crop-selection-layer" class="hidden absolute inset-0 z-20 cursor-crosshair"></div>
@@ -1926,6 +2264,219 @@
                   <span>➕</span> <span>Ausgewählte Deskriptoren übernehmen</span>
                 </button>
               </div>
+            </div>
+
+            <!-- ================= Pfarreien-Kataster & Georeferenzierung (Kapitel 18) ================= -->
+            <div id="modal-geo-panel" class="mt-4 pt-3 border-t border-slate-800 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold text-emerald-400 flex items-center gap-1.5">
+                  <span>📍</span> <span>Pfarreien-Kataster &amp; Verortung</span>
+                </span>
+                <span id="modal-geo-status-badge" class="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-800 text-slate-400">
+                  Nicht verortet
+                </span>
+              </div>
+
+              <!-- Schnellauswahl aus Kataster -->
+              <div>
+                <select id="modal-parish-gazetteer-select" onchange="window.onParishGazetteerSelected && window.onParishGazetteerSelected(event)"
+                  class="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                  <option value="">-- Schnellauswahl aus Kataster (Kirche wählen) --</option>
+                </select>
+              </div>
+
+              <!-- Territoriale Hierarchie Felder -->
+              <div class="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Bistum / Diözese:</label>
+                  <input type="text" id="modal-geo-diocese" placeholder="z. B. Bistum Regensburg"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Dekanat:</label>
+                  <input type="text" id="modal-geo-deanery" placeholder="z. B. Regensburg-Stadt"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Pfarrei:</label>
+                  <input type="text" id="modal-geo-parish" placeholder="z. B. Dompfarrei"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Kirche / Sakralbau:</label>
+                  <input type="text" id="modal-geo-church" placeholder="z. B. Dom St. Peter"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+              </div>
+
+              <!-- Baukörper-Typ Klassifikation -->
+              <div>
+                <label class="block text-slate-400 text-[11px] mb-0.5">Sakraler Baukörper / Architekturelement:</label>
+                <select id="modal-geo-building-type"
+                  class="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-emerald-500">
+                  <option value="">-- Kein spezifischer Baukörper --</option>
+                  <option value="kathedrale">🏛️ Kathedrale / Bischofskirche</option>
+                  <option value="basilika">⛪ Basilika / Stiftskirche</option>
+                  <option value="pfarrkirche">⛪ Pfarrkirche</option>
+                  <option value="klosterkirche">🏰 Klosterkirche</option>
+                  <option value="wallfahrtskirche">🌟 Wallfahrtskirche</option>
+                  <option value="kapelle">🕯️ Kapelle</option>
+                  <option value="kirchturm">🗼 Kirchturm / Glockenturm</option>
+                  <option value="fassade">🏛️ Kirchenfassade / Westwerk</option>
+                  <option value="portal">🚪 Kirchenportal / Hauptportal</option>
+                  <option value="innenraum">🪟 Kirchenschiff / Innenraum</option>
+                  <option value="hochaltar">✨ Hochaltar</option>
+                  <option value="seitenaltar">🕯️ Seitenaltar</option>
+                  <option value="krypta">✝️ Krypta</option>
+                  <option value="deckenfresko">🎨 Deckenfresko</option>
+                </select>
+              </div>
+
+              <!-- Koordinaten (WGS84) -->
+              <div class="grid grid-cols-2 gap-2 text-[11px]">
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Breitengrad (Lat):</label>
+                  <input type="number" step="any" id="modal-geo-lat" placeholder="z. B. 49.0195"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 font-mono text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+                <div>
+                  <label class="block text-slate-400 mb-0.5">Längengrad (Lon):</label>
+                  <input type="number" step="any" id="modal-geo-lon" placeholder="z. B. 12.0978"
+                    class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 font-mono text-xs focus:ring-1 focus:ring-emerald-500">
+                </div>
+              </div>
+
+              <!-- Mini-Kartenbox / Pin-Viewer -->
+              <div id="modal-geo-map-box" class="h-32 w-full rounded-lg bg-slate-950 border border-slate-800 relative overflow-hidden flex items-center justify-center">
+                <div class="text-slate-500 text-[11px] text-center select-none">
+                  🗺️ Keine Koordinaten gewählt
+                </div>
+              </div>
+
+              <!-- Aktionen -->
+              <div class="flex items-center justify-between gap-2 pt-1">
+                <button type="button" onclick="window.detectNearestChurchForModal && window.detectNearestChurchForModal()"
+                  class="auth-require-curator px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition flex items-center gap-1 cursor-pointer"
+                  title="Ermittelt die nächstgelegene Kirche aus dem Kataster anhand der eingegebenen Koordinaten">
+                  <span>🧭</span> <span>Nächste Kirche ermitteln</span>
+                </button>
+                <button type="button" onclick="window.saveModalGeoreference && window.saveModalGeoreference()"
+                  class="auth-require-curator px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition flex items-center gap-1 shadow-md cursor-pointer">
+                  <span>💾</span> <span>Verortung speichern</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- ================= Konservatorische Zustandsdokumentation & ICOM-Schadenskartierung (Kapitel 17) ================= -->
+            <div id="modal-conservation-panel" class="mt-4 pt-3 border-t border-slate-800 space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-semibold text-rose-400 flex items-center gap-1.5">
+                  <span>🛡️</span> <span>Erhaltungszustand &amp; ICOM-Schäden</span>
+                </span>
+                <span id="modal-preservation-badge" class="px-2 py-0.5 rounded text-[10px] font-mono border bg-emerald-500/15 border-emerald-500/30 text-emerald-300">
+                  ICOM Stufe I: Sehr gut
+                </span>
+              </div>
+
+              <!-- Erhaltungsstufen-Selector (Stufe I bis IV) -->
+              <div>
+                <label class="block text-slate-400 text-[11px] mb-1">ICOM-Erhaltungsstufe (DIN EN 16095):</label>
+                <div class="grid grid-cols-4 gap-1.5">
+                  <button type="button" onclick="window.selectPreservationLevelUI && window.selectPreservationLevelUI('I')" data-level="I"
+                    class="preservation-level-btn py-1 px-1.5 rounded-lg text-[10px] font-medium bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 text-emerald-300 transition text-center"
+                    title="Stufe I: Sehr gut / Stabil (keine Schäden)">
+                    I: Stabil
+                  </button>
+                  <button type="button" onclick="window.selectPreservationLevelUI && window.selectPreservationLevelUI('II')" data-level="II"
+                    class="preservation-level-btn py-1 px-1.5 rounded-lg text-[10px] font-medium bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 text-sky-300 transition text-center opacity-60"
+                    title="Stufe II: Gut / Leichte Alterung">
+                    II: Gut
+                  </button>
+                  <button type="button" onclick="window.selectPreservationLevelUI && window.selectPreservationLevelUI('III')" data-level="III"
+                    class="preservation-level-btn py-1 px-1.5 rounded-lg text-[10px] font-medium bg-amber-950/70 hover:bg-amber-900 border border-amber-500/40 text-amber-300 transition text-center opacity-60"
+                    title="Stufe III: Gefährdet / Mäßig (aktiver Verfall)">
+                    III: Gefährdet
+                  </button>
+                  <button type="button" onclick="window.selectPreservationLevelUI && window.selectPreservationLevelUI('IV')" data-level="IV"
+                    class="preservation-level-btn py-1 px-1.5 rounded-lg text-[10px] font-medium bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-300 transition text-center opacity-60"
+                    title="Stufe IV: Akut gefährdet / Restaurierungsbedürftig">
+                    IV: Akut
+                  </button>
+                </div>
+              </div>
+
+              <!-- Trägermaterial -->
+              <div>
+                <label class="block text-slate-400 text-[11px] mb-0.5">Historisches Trägermaterial:</label>
+                <select id="modal-carrier-type-select"
+                  class="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-700 rounded-lg text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-rose-500">
+                  <option value="">-- Trägermaterial (unbekannt) --</option>
+                  <option value="glass_plate">🪟 Glasplatten-Negativ (Trockenplatte)</option>
+                  <option value="gelatin_silver_print">🖼️ Silbergelatine-Abzug (Baryt / PE)</option>
+                  <option value="albumin_print">📜 Albumin-Abzug (19. Jh.)</option>
+                  <option value="cellulose_nitrate">⚠️ Cellulosenitrat-Film (hochentzündlich)</option>
+                  <option value="cellulose_acetate">🎞️ Celluloseacetat-Sicherheitsfilm</option>
+                  <option value="cyanotype">🔷 Zyanotypie (Blaudruck)</option>
+                  <option value="ferrotype">🛡️ Ferrotypie / Tintype</option>
+                  <option value="daguerreotype">🪞 Daguerreotypie</option>
+                  <option value="slide_color">📽️ Farbdiapositiv</option>
+                  <option value="paper_print">📄 Moderner Fotoabzug</option>
+                </select>
+              </div>
+
+              <!-- Schadens-Kartierungsliste -->
+              <div>
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-slate-400 text-[11px]">Kartierte Schadensmuster:</span>
+                  <span class="text-[10px] text-slate-500 font-mono">ICOM-CC</span>
+                </div>
+                <div id="modal-damages-list" class="space-y-1.5 max-h-36 overflow-y-auto">
+                  <div class="text-center py-2 text-slate-500 text-[11px]">Keine Schäden kartiert.</div>
+                </div>
+              </div>
+
+              <!-- Schadens-Erfassung Formular -->
+              <div class="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2">
+                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Schadensmuster erfassen</span>
+                <div class="grid grid-cols-2 gap-2">
+                  <select id="modal-damage-type-select"
+                    class="w-full px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-rose-500">
+                    <option value="">-- Schadensart wählen --</option>
+                    <option value="silver_mirroring">🪞 Silberspiegelung</option>
+                    <option value="foxing_mold">🦠 Stockflecken / Schimmel</option>
+                    <option value="tears_creases">✂️ Risse / Knicke</option>
+                    <option value="loss_lacuna">🕳️ Fehlstellen / Abplatzung</option>
+                    <option value="glass_breakage">💥 Glasbruch</option>
+                    <option value="vinegar_syndrome">🧪 Essigsäure-Syndrom</option>
+                    <option value="fading_yellowing">📜 Vergilbung / Verblassung</option>
+                    <option value="surface_dirt">🧹 Verschmutzung / Klebereste</option>
+                  </select>
+                  <select id="modal-damage-severity-select"
+                    class="w-full px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-rose-500">
+                    <option value="minor">Schwere: Leicht</option>
+                    <option value="moderate" selected>Schwere: Mäßig</option>
+                    <option value="critical">Schwere: Kritisch</option>
+                  </select>
+                </div>
+                <input type="text" id="modal-damage-desc-input" placeholder="Zusätzliche Notiz zum Schaden..."
+                  class="w-full px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-rose-500">
+                <button type="button" onclick="window.addModalDamage && window.addModalDamage()"
+                  class="auth-require-curator w-full py-1 px-2 rounded-lg bg-rose-900/60 hover:bg-rose-800 text-rose-200 text-xs font-semibold border border-rose-500/40 transition flex items-center justify-center gap-1 shadow-sm">
+                  <span>➕</span> <span>Schadensannotation hinzufügen</span>
+                </button>
+              </div>
+
+              <!-- Konservatorische Notizen -->
+              <div>
+                <label class="block text-slate-400 text-[11px] mb-0.5">Zustands- &amp; Konservierungsnotizen:</label>
+                <textarea id="modal-condition-notes" rows="2" placeholder="z. B. In Pergamintasche isoliert, Restaurierungsbedarf gemeldet..."
+                  class="w-full px-2 py-1 bg-slate-950 border border-slate-700 rounded text-slate-200 text-xs focus:ring-1 focus:ring-rose-500"></textarea>
+              </div>
+
+              <button type="button" onclick="window.saveModalPreservationStatus && window.saveModalPreservationStatus()"
+                class="auth-require-curator w-full py-1.5 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition flex items-center justify-center gap-1.5 shadow-md">
+                <span>💾</span> <span>Erhaltungszustand &amp; Notizen sichern</span>
+              </button>
             </div>
           </div>
 
@@ -3275,6 +3826,96 @@ SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTW
     </div>
   </div>
 
+  <!-- Save Collection Modal -->
+  <div id="save-collection-modal" role="dialog" aria-modal="true" aria-labelledby="save-collection-title"
+    class="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold">
+            💾
+          </div>
+          <h3 id="save-collection-title" class="text-base font-semibold text-slate-100">Kuratoren-Mappe speichern</h3>
+        </div>
+        <button type="button" onclick="closeSaveCollectionModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+
+      <form onsubmit="handleSaveCollectionSubmit(event)" class="p-5 space-y-4">
+        <div id="save-collection-mode-update-container" class="hidden space-y-2 p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+          <label class="text-xs font-semibold text-slate-300 block">Speicher-Modus:</label>
+          <div class="flex items-center gap-4 text-xs text-slate-300">
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="save_collection_mode" id="save-collection-mode-update" value="update" checked class="text-amber-500 focus:ring-amber-500">
+              <span>Aktive Mappe aktualisieren</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer">
+              <input type="radio" name="save_collection_mode" id="save-collection-mode-new" value="new" class="text-amber-500 focus:ring-amber-500">
+              <span>Als neue Mappe anlegen</span>
+            </label>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Mappen-Bezeichnung <span class="text-amber-400">*</span></label>
+          <input type="text" id="save-collection-name" required placeholder="z. B. Ausstellung Sakrale Kunst 2026"
+            class="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50">
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Beschreibung / Verwendungszweck (optional)</label>
+          <textarea id="save-collection-desc" rows="3" placeholder="Zweck, Bestandszusammenhang oder Zitationshinweise..."
+            class="w-full px-3.5 py-2 bg-slate-950 border border-slate-700 rounded-xl text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500/50"></textarea>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex items-center justify-end gap-2.5">
+          <button type="button" onclick="closeSaveCollectionModal()"
+            class="px-3.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition">
+            Abbrechen
+          </button>
+          <button type="submit"
+            class="px-4 py-1.5 rounded-xl text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 transition shadow-sm">
+            Mappe speichern
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Manage Collections Modal -->
+  <div id="manage-collections-modal" role="dialog" aria-modal="true" aria-labelledby="manage-collections-title"
+    class="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center font-bold">
+            📂
+          </div>
+          <div>
+            <h3 id="manage-collections-title" class="text-base font-semibold text-slate-100">Kuratoren-Mappen verwalten</h3>
+            <p class="text-xs text-slate-400">Persistente Bildsammlungen, Ausstellungs-Konvolute und Publikationsmappen</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeManageCollectionsModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">✕</button>
+      </div>
+
+      <div id="manage-collections-list" class="p-5 space-y-3 overflow-y-auto flex-1">
+        <!-- Rendered via JavaScript -->
+      </div>
+
+      <div class="p-4 bg-slate-950/80 border-t border-slate-800 flex items-center justify-between">
+        <button type="button" onclick="closeManageCollectionsModal(); openSaveCollectionModal();"
+          class="px-3.5 py-1.5 rounded-xl text-xs font-semibold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 transition flex items-center gap-1.5">
+          <span>+</span>
+          <span>Aktuelle Bilder als neue Mappe</span>
+        </button>
+        <button type="button" onclick="closeManageCollectionsModal()"
+          class="px-4 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition">
+          Schließen
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Confirm Modal (UX-Konsistenz: Ersetzt native window.confirm) -->
   <div id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" class="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
@@ -3313,6 +3954,331 @@ SECRET LABS AB AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTW
       <button id="undo-toast-close" type="button" class="text-slate-500 hover:text-slate-300 p-1 rounded-lg transition cursor-pointer" title="Schließen">
         ✕
       </button>
+    </div>
+  </div>
+
+  <!-- Floating Action Bar für Mehrfachauswahl / Batch Cataloguing -->
+  <div id="selection-action-bar"
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 translate-y-24 opacity-0 pointer-events-none transition-all duration-300 ease-out bg-slate-900/95 backdrop-blur-md border border-amber-500/40 rounded-2xl shadow-2xl px-4 py-3 flex items-center gap-3 max-w-2xl w-[92vw] sm:w-auto">
+    <div class="flex items-center gap-2 border-r border-slate-700/80 pr-3">
+      <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+      <span id="selection-count-badge" class="text-xs sm:text-sm font-semibold text-slate-100 font-mono">0 Bilder markiert</span>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <button type="button" onclick="openBatchEditModal()"
+        class="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs transition shadow-md flex items-center gap-1.5 cursor-pointer"
+        title="Metadaten für alle markierten Bilder simultan bearbeiten">
+        <span>✏️</span>
+        <span>Batch bearbeiten</span>
+      </button>
+      <button type="button" onclick="addSelectedToLightbox()"
+        class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-amber-400 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer"
+        title="Ausgewählte Bilder auf den Leuchttisch legen">
+        <span>💡</span>
+        <span class="hidden sm:inline">Auf Leuchttisch</span>
+      </button>
+      <button type="button" onclick="copySelectedPaths()"
+        class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 text-xs font-medium transition flex items-center gap-1 cursor-pointer"
+        title="Dateipfade der markierten Bilder in die Zwischenablage kopieren">
+        <span>📋</span>
+      </button>
+      <button type="button" onclick="clearSelection()"
+        class="px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-rose-950/40 text-slate-400 hover:text-rose-400 border border-slate-700/80 text-xs transition flex items-center gap-1 cursor-pointer"
+        title="Auswahl aufheben">
+        <span>✕</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= BATCH METADATEN MODAL (Milestone 1.2) ================= -->
+  <div id="batch-edit-modal" role="dialog" aria-modal="true" aria-labelledby="batch-edit-title"
+    class="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-md hidden flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-slate-700/90 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 sticky top-0 z-10">
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-base shadow-inner">
+            ✏️
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 id="batch-edit-title" class="text-base font-semibold text-slate-100">Serien- &amp; Stapel-Metadatenbearbeitung</h3>
+              <span id="batch-edit-count-badge" class="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-mono font-bold">0 Bilder</span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">Änderungen werden simultan in SQLite, XMP-Sidecars und Vektorindex angewandt.</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeBatchEditModal()" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 transition">✕</button>
+      </div>
+
+      <!-- Thumbnail Strip der markierten Bilder -->
+      <div class="px-5 py-2.5 bg-slate-950/70 border-b border-slate-800/80">
+        <div class="text-[11px] font-mono text-slate-400 mb-1.5 flex items-center justify-between">
+          <span>Betroffene Archivalien:</span>
+          <span class="text-slate-500 text-[10px]">Aktivieren Sie nur die Felder, die Sie überschreiben oder ergänzen wollen.</span>
+        </div>
+        <div id="batch-edit-thumbnails-strip" class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+          <!-- Dynamically filled -->
+        </div>
+      </div>
+
+      <!-- Scrollable Form Body -->
+      <form id="batch-edit-form" onsubmit="handleBatchEditSubmit(event)" class="flex-1 overflow-y-auto p-5 space-y-4">
+        <input type="hidden" id="batch-edit-paths-input" value="[]">
+
+        <!-- 1. Titel -->
+        <div id="batch-group-title" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-title" onchange="toggleBatchFieldState('title')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Titel / Bildbezeichnung festlegen</span>
+            </label>
+            <span class="text-[10px] text-slate-500 font-mono">Ersetzt Titel bei allen Bildern</span>
+          </div>
+          <input type="text" id="batch-input-title" disabled placeholder="z. B. Fronleichnamsprozession Marktplatz"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500">
+        </div>
+
+        <!-- 2. Datierung & Historische Epochen -->
+        <div id="batch-group-date" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-date" onchange="toggleBatchFieldState('date')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Datierung festlegen</span>
+            </label>
+            <span class="text-[10px] text-slate-500 font-mono">Freitext oder ISO (z. B. 1928, ca. 1930)</span>
+          </div>
+          <input type="text" id="batch-input-date" disabled placeholder="z. B. 1920er Jahre, ca. 1905 oder 1914-1918"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500">
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <span class="text-[10px] text-slate-500">Epochen-Schnellauswahl:</span>
+            <button type="button" onclick="applyBatchEpoch('Kaiserreich (1871–1918)')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">Kaiserreich</button>
+            <button type="button" onclick="applyBatchEpoch('Weimarer Republik (1918–1933)')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">Weimar</button>
+            <button type="button" onclick="applyBatchEpoch('1920er Jahre')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">1920er</button>
+            <button type="button" onclick="applyBatchEpoch('1930er Jahre')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">1930er</button>
+            <button type="button" onclick="applyBatchEpoch('Nachkriegszeit (1945–1949)')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">Nachkrieg</button>
+            <button type="button" onclick="applyBatchEpoch('1950er Jahre')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">1950er</button>
+            <button type="button" onclick="applyBatchEpoch('1960er Jahre')" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] border border-slate-700 cursor-pointer">1960er</button>
+          </div>
+        </div>
+
+        <!-- 3. Urheber / Fotograf / Provenienz -->
+        <div id="batch-group-creator" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-creator" onchange="toggleBatchFieldState('creator')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Urheber / Fotograf / Provenienz</span>
+            </label>
+            <span class="text-[10px] text-slate-500 font-mono">Atelier, Fotograf oder Bestand</span>
+          </div>
+          <input type="text" id="batch-input-creator" disabled placeholder="z. B. Fotoatelier Hoffmann, Nachlass Pfarrer Weber"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500">
+        </div>
+
+        <!-- 4. Dargestellte Personen -->
+        <div id="batch-group-persons" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-persons" onchange="toggleBatchFieldState('persons')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Dargestellte Personen</span>
+            </label>
+            <div class="flex items-center gap-3 text-[11px] text-slate-400">
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_persons_mode" value="append" checked class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Hinzufügen</span>
+              </label>
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_persons_mode" value="replace" class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Ersetzen</span>
+              </label>
+            </div>
+          </div>
+          <input type="text" id="batch-input-persons" list="known-persons-datalist" disabled placeholder="Kommagetrennt, z. B. Bischof Sproll, Dekan Maier"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500">
+        </div>
+
+        <!-- 5. Schlagworte / Deskriptoren -->
+        <div id="batch-group-keywords" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-keywords" onchange="toggleBatchFieldState('keywords')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Schlagworte / Deskriptoren</span>
+            </label>
+            <div class="flex items-center gap-3 text-[11px] text-slate-400">
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_keywords_mode" value="append" checked class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Hinzufügen</span>
+              </label>
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_keywords_mode" value="replace" class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Ersetzen</span>
+              </label>
+            </div>
+          </div>
+          <input type="text" id="batch-input-keywords" disabled placeholder="Kommagetrennt, z. B. Prozession, Kirchenchor, Glockenweihe"
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500">
+        </div>
+
+        <!-- 6. Archivarische Notizen / Beschreibung -->
+        <div id="batch-group-description" class="p-3.5 bg-slate-950/50 rounded-xl border border-slate-800 space-y-2 opacity-60 transition-opacity">
+          <div class="flex items-center justify-between">
+            <label class="flex items-center gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" id="batch-apply-description" onchange="toggleBatchFieldState('description')" class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500 cursor-pointer">
+              <span class="text-xs font-semibold text-slate-200">Archivarische Notizen / Beschreibung</span>
+            </label>
+            <div class="flex items-center gap-3 text-[11px] text-slate-400">
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_description_mode" value="append" checked class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Anhängen</span>
+              </label>
+              <label class="flex items-center gap-1 cursor-pointer">
+                <input type="radio" name="batch_description_mode" value="replace" class="text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+                <span>Ersetzen</span>
+              </label>
+            </div>
+          </div>
+          <textarea id="batch-input-description" disabled rows="2" placeholder="Zusätzliche historische Kontextinformationen oder Provenienzvermerke..."
+            class="w-full px-3 py-2 bg-slate-900 border border-slate-700/80 rounded-lg text-xs text-slate-500 cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-amber-500"></textarea>
+        </div>
+
+        <!-- Non-destructive Sidecar Update Flag -->
+        <div class="pt-2 border-t border-slate-800 flex items-center justify-between">
+          <label class="flex items-center gap-2 cursor-pointer select-none text-xs text-slate-300">
+            <input type="checkbox" id="batch-update-xmp-cb" checked class="w-4 h-4 rounded text-amber-500 bg-slate-900 border-slate-700 focus:ring-amber-500">
+            <span>Archiv-Sidecars (<span class="font-mono text-amber-400">.xmp</span>) synchron aktualisieren (Non-destructive)</span>
+          </label>
+          <span class="text-[10px] text-emerald-400 font-mono">Master unberührt ✓</span>
+        </div>
+      </form>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3.5 bg-slate-950/90 border-t border-slate-800 flex items-center justify-between gap-3">
+        <button type="button" onclick="closeBatchEditModal()"
+          class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition cursor-pointer">
+          Abbrechen
+        </button>
+        <button type="button" onclick="handleBatchEditSubmit(event)" id="batch-edit-submit-btn"
+          class="px-5 py-2 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 transition shadow-lg shadow-amber-500/20 flex items-center gap-2 cursor-pointer">
+          <span>✓</span>
+          <span>Änderungen auf Stapel anwenden</span>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ================= BIOGRAFISCHER LEBENSZEITSTRAHL MODAL (Kapitel 22) ================= -->
+  <div id="person-lifeline-modal" role="dialog" aria-modal="true" aria-labelledby="lifeline-modal-person-name"
+    class="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-md hidden flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-slate-700/90 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/95 sticky top-0 z-10">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-300 flex items-center justify-center font-bold text-lg shadow-inner">
+            ⏳
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h3 id="lifeline-modal-person-name" class="text-base sm:text-lg font-bold text-slate-100">Personen-Profil</h3>
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                Altersinvariante Chronologie
+              </span>
+            </div>
+            <p class="text-xs text-slate-400 mt-0.5">Biografischer Lebenszeitstrahl, Altersstufen &amp; Dekaden-Tracking</p>
+          </div>
+        </div>
+        <button type="button" onclick="closePersonLifelineModal()"
+          class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+          title="Schließen">
+          ✕
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="flex-1 overflow-y-auto p-5 space-y-5">
+        <!-- Vorschlagskarte für Dekaden-Verschmelzung -->
+        <div id="lifeline-suggestion-banner" class="hidden"></div>
+
+        <!-- Biografische Stammdaten (Akkordeon / Editor) -->
+        <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+              <span>📜</span> <span>Biografische Lebensdaten &amp; Amtszeiten</span>
+            </span>
+            <span class="text-[10px] text-slate-500 font-mono">GND / Klerus-Matrikel</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">Kanonischer Name:</label>
+              <input type="text" id="bio-canonical-name" placeholder="z. B. Johann Michael Sailer"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Geburtsjahr:</label>
+              <input type="number" id="bio-birth-year" placeholder="z. B. 1751"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Sterbejahr:</label>
+              <input type="number" id="bio-death-year" placeholder="z. B. 1832"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Priesterweihe / Profess:</label>
+              <input type="number" id="bio-ordination-year" placeholder="z. B. 1775"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Bischofsweihe / Abtsbenediktion:</label>
+              <input type="number" id="bio-consecration-year" placeholder="z. B. 1822"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">GND-Nummer (DNB):</label>
+              <input type="text" id="bio-gnd-id" placeholder="z. B. 118604929"
+                class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 font-mono focus:outline-none focus:ring-1 focus:ring-purple-500">
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-slate-400 text-xs mb-1">Biografische Notizen &amp; Stationen:</label>
+            <textarea id="bio-notes" rows="2" placeholder="Stationen, Pfarrstellen, Bischofssitz, theologische Werke..."
+              class="w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"></textarea>
+          </div>
+
+          <div class="flex justify-end">
+            <button type="button" onclick="saveActiveClusterBiography()"
+              class="auth-require-curator px-4 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-xs transition flex items-center gap-1.5 shadow-md cursor-pointer">
+              <span>💾</span> <span>Lebensdaten sichern &amp; Zeitstrahl aktualisieren</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Chronologischer Lebenszeitstrahl Container -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+              <span>⏳</span> <span>Chronologischer Porträt-Zeitstrahl</span>
+            </h4>
+          </div>
+          <div id="lifeline-timeline-container" class="min-h-[220px]">
+            <!-- Injected via JavaScript -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-5 py-3.5 bg-slate-950/90 border-t border-slate-800 flex items-center justify-between gap-3">
+        <span class="text-[11px] text-slate-500 font-mono">100% Lokales Biometrisches Lebenszeit-Tracking</span>
+        <button type="button" onclick="closePersonLifelineModal()"
+          class="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 transition cursor-pointer">
+          Schließen
+        </button>
+      </div>
+
     </div>
   </div>
 

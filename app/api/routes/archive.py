@@ -3,7 +3,7 @@ import shutil
 import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, BackgroundTasks
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, BackgroundTasks, Query
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
@@ -37,6 +37,49 @@ class IndexFolderRequest(BaseModel):
     recursive: bool = Field(default=True, description="Auch Unterordner durchsuchen")
     force: bool = Field(default=False, description="Erzwingt Neuindexierung bereits vorhandener Bilder")
     cluster_faces: bool = Field(default=True, description="Führt automatisches Clustering nach dem Einlesen aus")
+
+
+class FindbuchSyncRequest(BaseModel):
+    file_path: Optional[str] = Field(default=None, description="Pfad zur Findbuch-Datei auf dem Server")
+    match_strategy: str = Field(default="auto", description="Abgleichsstrategie: 'auto', 'signature', 'filename'")
+    overwrite_existing: bool = Field(default=False, description="Überschreibt vorhandene Metadaten")
+
+
+class GeoreferenceImageRequest(BaseModel):
+    file_path: str = Field(..., description="Pfad des Bildes")
+    latitude: float = Field(..., description="Breitengrad (WGS84)")
+    longitude: float = Field(..., description="Längengrad (WGS84)")
+    parish_id: Optional[int] = Field(default=None, description="Optionale Verknüpfung mit Pfarreien-Kataster ID")
+    diocese: Optional[str] = Field(default=None, description="Bistum")
+    deanery: Optional[str] = Field(default=None, description="Dekanat")
+    parish: Optional[str] = Field(default=None, description="Pfarrei")
+    church_name: Optional[str] = Field(default=None, description="Kirche oder Sakralbau")
+    building_type: Optional[str] = Field(default=None, description="Sakraler Baukörpertyp")
+
+
+class BatchGeoreferenceRequest(BaseModel):
+    file_paths: List[str] = Field(..., description="Liste von Bildpfaden")
+    latitude: Optional[float] = Field(default=None, description="Breitengrad")
+    longitude: Optional[float] = Field(default=None, description="Längengrad")
+    parish_id: Optional[int] = Field(default=None, description="Pfarrei-Kataster ID")
+    diocese: Optional[str] = Field(default=None, description="Bistum")
+    deanery: Optional[str] = Field(default=None, description="Dekanat")
+    parish: Optional[str] = Field(default=None, description="Pfarrei")
+    church_name: Optional[str] = Field(default=None, description="Kirche oder Sakralbau")
+    building_type: Optional[str] = Field(default=None, description="Sakraler Baukörpertyp")
+
+
+class CreateGazetteerEntryRequest(BaseModel):
+    diocese: str = Field(..., description="Bistum")
+    deanery: str = Field(..., description="Dekanat")
+    parish: str = Field(..., description="Pfarrei")
+    church_name: str = Field(..., description="Kirche oder Sakralbau")
+    patronage: Optional[str] = Field(default=None, description="Patrozinium")
+    latitude: Optional[float] = Field(default=None, description="Breitengrad")
+    longitude: Optional[float] = Field(default=None, description="Längengrad")
+    building_type: Optional[str] = Field(default=None, description="Baukörpertyp")
+    description: Optional[str] = Field(default=None, description="Beschreibung")
+    alternate_names: Optional[str] = Field(default=None, description="Synonyme oder historische Namen")
 
 
 # --- Endpunkte ---
@@ -883,3 +926,509 @@ def rollback_import_batch(
         "deleted_from_db": deleted_from_db,
         "qdrant": qdrant_res,
     }
+
+
+# --- Reject- & Fehlerprotokoll Endpunkte (Kapitel 12) ---
+
+@router.get("/ingest-errors")
+def get_ingest_errors(
+    unresolved_only: bool = True,
+    limit: int = 100,
+    offset: int = 0,
+    import_id: Optional[str] = None,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Gibt das strukturierte Reject- & Fehlerprotokoll zurück."""
+    from app.services.metadata_db import metadata_db
+    errors = metadata_db.get_ingest_errors(
+        unresolved_only=unresolved_only, limit=limit, offset=offset, import_id=import_id
+    )
+    total_unresolved = metadata_db.count_ingest_errors(unresolved_only=True)
+    total_all = metadata_db.count_ingest_errors(unresolved_only=False)
+
+    return {
+        "status": "success",
+        "errors": errors,
+        "total_unresolved": total_unresolved,
+        "total_all": total_all,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("/ingest-errors/{error_id}/retry")
+def retry_ingest_error(
+    error_id: int,
+    indexing_service: IndexingService = Depends(get_indexing_service),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Versucht eine zuvor fehlgeschlagene Bilddatei erneut vorzubereiten und zu indexieren.
+    Bei Erfolg wird der Fehler in der Fehler-Tabelle automatisch als gelöst markiert.
+    """
+    from app.services.metadata_db import metadata_db
+    with metadata_db._get_connection() as conn:
+        cursor = conn.execute("SELECT * FROM ingest_errors WHERE id = ?", (error_id,))
+        row = cursor.fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Fehlereintrag #{error_id} nicht gefunden.")
+
+    err_record = dict(row)
+    f_path = Path(err_record["file_path"])
+
+    if not f_path.exists():
+        raise HTTPException(status_code=400, detail=f"Datei {f_path} existiert nicht auf dem Dateisystem.")
+
+    try:
+        prep = indexing_service.prepare_image_data(f_path)
+        success, num_faces, img_pt, fc_pts = indexing_service.process_prepared_image(
+            prep, upsert=True, import_id=err_record.get("import_id")
+        )
+        if success and img_pt:
+            metadata_db.resolve_ingest_error(error_id)
+            return {
+                "status": "success",
+                "message": f"Datei '{f_path.name}' erfolgreich nachträglich indexiert ({num_faces} Gesichter erkannt).",
+                "resolved": True,
+            }
+        else:
+            raise HTTPException(status_code=500, detail="Bildanalyse lieferte keine Vektoren.")
+    except Exception as e:
+        logger.error("Wiederholungsversuch für %s fehlgeschlagen: %s", f_path, e)
+        raise HTTPException(status_code=500, detail=f"Wiederholung fehlgeschlagen: {str(e)}")
+
+
+@router.post("/ingest-errors/{error_id}/resolve")
+def resolve_ingest_error(
+    error_id: int,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Markiert einen Ingest-Fehler manuell als gelöst."""
+    from app.services.metadata_db import metadata_db
+    success = metadata_db.resolve_ingest_error(error_id)
+    if not success:
+        raise HTTPException(status_code=404, detail=f"Fehlereintrag #{error_id} nicht gefunden.")
+    return {"status": "success", "resolved_id": error_id}
+
+
+@router.delete("/ingest-errors/resolved")
+def clear_resolved_ingest_errors(
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Löscht alle bereits als gelöst markierten Ingest-Fehler."""
+    from app.services.metadata_db import metadata_db
+    cleared = metadata_db.clear_resolved_ingest_errors()
+    return {"status": "success", "cleared_count": cleared}
+
+
+# ==============================================================================
+# 21. Archivische Findbuch-Synchronisation (100% Read-Only)
+# ==============================================================================
+
+@router.post("/findbuch/preview")
+async def preview_findbuch_sync(
+    file: Optional[UploadFile] = File(None),
+    file_path: Optional[str] = Form(None),
+    match_strategy: str = Form("auto"),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Simuliert den Abgleich eines externen Findbuchs (CSV, TSV, XML/EAD) mit bestehenden Digitalisaten.
+    Liefert Übereinstimmungsquote und Vorschau der Metadatenanreicherungen ohne Schreiboperationen.
+    """
+    from app.services.findbuch_sync_service import findbuch_sync_service
+
+    if file:
+        content = await file.read()
+        filename = file.filename or "findbuch.csv"
+    elif file_path:
+        p = Path(file_path)
+        if not p.exists() or not p.is_file():
+            raise HTTPException(status_code=400, detail=f"Datei '{file_path}' existiert nicht.")
+        content = p.read_bytes()
+        filename = p.name
+    else:
+        raise HTTPException(status_code=400, detail="Keine Findbuch-Datei übergeben (Upload oder file_path erforderlich).")
+
+    try:
+        report = findbuch_sync_service.preview_sync(content, filename, match_strategy=match_strategy)
+        return report
+    except Exception as e:
+        logger.error("Fehler bei Findbuch-Vorschau: %s", e)
+        raise HTTPException(status_code=500, detail=f"Fehler bei Findbuch-Vorschau: {str(e)}")
+
+
+@router.post("/findbuch/sync")
+async def apply_findbuch_sync(
+    file: Optional[UploadFile] = File(None),
+    file_path: Optional[str] = Form(None),
+    match_strategy: str = Form("auto"),
+    overwrite_existing: bool = Form(False),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """
+    Führt die deklarative Findbuch-Synchronisation durch (100% Read-Only Master-Storage).
+    Reichert bestehende SQLite-Metadatensätze an und erzeugt KDG Audit-Log Einträge.
+    """
+    from app.services.findbuch_sync_service import findbuch_sync_service
+
+    if file:
+        content = await file.read()
+        filename = file.filename or "findbuch.csv"
+    elif file_path:
+        p = Path(file_path)
+        if not p.exists() or not p.is_file():
+            raise HTTPException(status_code=400, detail=f"Datei '{file_path}' existiert nicht.")
+        content = p.read_bytes()
+        filename = p.name
+    else:
+        raise HTTPException(status_code=400, detail="Keine Findbuch-Datei übergeben.")
+
+    try:
+        op_name = curator.username if curator else "local_curator"
+        result = findbuch_sync_service.apply_sync(
+            content=content,
+            filename=filename,
+            match_strategy=match_strategy,
+            overwrite_existing=overwrite_existing,
+            operator=op_name,
+        )
+        return result
+    except Exception as e:
+        logger.error("Fehler bei Findbuch-Synchronisation: %s", e)
+        raise HTTPException(status_code=500, detail=f"Fehler bei Findbuch-Synchronisation: {str(e)}")
+
+
+# ==============================================================================
+# 18. Pfarreien-Kataster & Visuelle Georeferenzierung
+# ==============================================================================
+
+@router.get("/gazetteer")
+def get_gazetteer(
+    diocese: Optional[str] = Query(None, description="Filter nach Bistum"),
+    deanery: Optional[str] = Query(None, description="Filter nach Dekanat"),
+    q: Optional[str] = Query(None, description="Suchbegriff für Pfarrei, Kirche, Patrozinium"),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """Liefert Einträge aus dem Pfarreien- und Sakralbaukataster."""
+    from app.services.gazetteer_service import gazetteer_service
+    results = gazetteer_service.search_gazetteer(
+        diocese=diocese, deanery=deanery, query=q, limit=limit
+    )
+    return {"status": "success", "results": results, "count": len(results)}
+
+
+@router.get("/gazetteer/tree")
+def get_gazetteer_tree():
+    """Gibt die hierarchische Gliederung (Bistum -> Dekanat -> Kirchen) zurück."""
+    from app.services.gazetteer_service import gazetteer_service
+    return {"status": "success", "tree": gazetteer_service.get_territorial_tree()}
+
+
+@router.post("/gazetteer")
+def add_gazetteer_entry(
+    req: CreateGazetteerEntryRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Erstellt einen neuen Pfarrei- oder Sakralbau-Eintrag im Kataster."""
+    from app.services.gazetteer_service import gazetteer_service
+    entry_id = gazetteer_service.add_church(
+        diocese=req.diocese,
+        deanery=req.deanery,
+        parish=req.parish,
+        church_name=req.church_name,
+        patronage=req.patronage,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        building_type=req.building_type,
+        description=req.description,
+        alternate_names=req.alternate_names,
+    )
+    if entry_id < 0:
+        raise HTTPException(status_code=500, detail="Eintrag konnte nicht gespeichert werden.")
+    return {"status": "success", "id": entry_id, "message": "Kataster-Eintrag erfolgreich angelegt."}
+
+
+@router.get("/building-types")
+def get_building_types():
+    """Liefert alle vordefinierten sakralen Baukörpertypen mit Icons und Kategorien."""
+    from app.services.gazetteer_service import gazetteer_service
+    return {"status": "success", "building_types": gazetteer_service.get_building_types()}
+
+
+@router.post("/images/georeference")
+def georeference_single_image(
+    req: GeoreferenceImageRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Verknüpft ein einzelnes Bild mit geografischen Koordinaten und pastoraler Hierarchie."""
+    from app.services.gazetteer_service import gazetteer_service
+    op = curator.username if curator else "curator"
+    success = gazetteer_service.georeference_image(
+        file_path=req.file_path,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        parish_id=req.parish_id,
+        diocese=req.diocese,
+        deanery=req.deanery,
+        parish=req.parish,
+        church_name=req.church_name,
+        building_type=req.building_type,
+        operator=op,
+    )
+    if not success:
+        raise HTTPException(status_code=404, detail=f"Bild '{req.file_path}' konnte nicht aktualisiert werden.")
+    return {"status": "success", "file_path": req.file_path, "latitude": req.latitude, "longitude": req.longitude}
+
+
+@router.post("/images/batch-georeference")
+def batch_georeference_images(
+    req: BatchGeoreferenceRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Weist einer Bildauswahl gesammelt pastorale Metadaten oder Koordinaten zu."""
+    from app.services.gazetteer_service import gazetteer_service
+    op = curator.username if curator else "curator"
+    count = gazetteer_service.batch_georeference(
+        file_paths=req.file_paths,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        parish_id=req.parish_id,
+        diocese=req.diocese,
+        deanery=req.deanery,
+        parish=req.parish,
+        church_name=req.church_name,
+        building_type=req.building_type,
+        operator=op,
+    )
+    return {"status": "success", "updated_count": count}
+
+
+@router.get("/images/geo-points")
+def get_georeferenced_points(
+    diocese: Optional[str] = Query(None),
+    parish: Optional[str] = Query(None),
+    limit: int = Query(500, ge=1, le=2000),
+):
+    """Liefert alle georeferenzierten Digitalisate für die interaktive Leaflet-Karte."""
+    from app.services.gazetteer_service import gazetteer_service
+    points = gazetteer_service.get_geo_images_for_map(diocese=diocese, parish=parish, limit=limit)
+    return {"status": "success", "count": len(points), "points": points}
+
+
+@router.get("/geo-search")
+def search_geo_radius(
+    lat: float = Query(..., description="Breitengrad des Suchzentrums"),
+    lon: float = Query(..., description="Längengrad des Suchzentrums"),
+    radius_km: float = Query(10.0, ge=0.1, le=200.0, description="Suchradius in Kilometern"),
+    limit: int = Query(50, ge=1, le=200),
+):
+    """Sucht Digitalisate im Umkreis (Haversine-Distanz) um gegebene Koordinaten."""
+    from app.services.gazetteer_service import gazetteer_service
+    results = gazetteer_service.search_by_geo_radius(latitude=lat, longitude=lon, radius_km=radius_km, limit=limit)
+    return {"status": "success", "center": {"lat": lat, "lon": lon}, "radius_km": radius_km, "count": len(results), "results": results}
+
+
+# =============================================================================
+# Konservatorische Zustandsdokumentation & ICOM-Schadenskartierung (Kapitel 17)
+# =============================================================================
+
+class DamageAnnotationRequest(BaseModel):
+    file_path: str = Field(..., description="Dateipfad des Archivbildes")
+    damage_type: str = Field(..., description="Schadensart (z. B. silver_mirroring, foxing_mold, tears_creases, etc.)")
+    severity: str = Field("moderate", description="Schweregrad: minor, moderate, critical")
+    box_x: float = Field(0.0, description="X-Koordinate in Prozent (0-100)")
+    box_y: float = Field(0.0, description="Y-Koordinate in Prozent (0-100)")
+    box_w: float = Field(0.0, description="Breite in Prozent (0-100)")
+    box_h: float = Field(0.0, description="Höhe in Prozent (0-100)")
+    description: Optional[str] = Field(None, description="Detailbeschreibung des Schadens")
+    auto_update_level: bool = Field(True, description="Erhaltungsstufe bei Bedarf automatisch anpassen")
+
+
+class PreservationStatusRequest(BaseModel):
+    file_path: str = Field(..., description="Dateipfad des Archivbildes")
+    preservation_level: str = Field(..., description="ICOM-Erhaltungsstufe: I, II, III oder IV")
+    condition_notes: Optional[str] = Field(None, description="Konservierungs- und Zustandsprotokoll")
+    carrier_type: Optional[str] = Field(None, description="Historischer Trägertyp")
+
+
+@router.get("/conservation/damage-types")
+def get_damage_types():
+    """Liefert alle vordefinierten ICOM-Schadensarten mit Beschreibung und Ikonographie."""
+    from app.services.conservation_service import conservation_service
+    return {"status": "success", "damage_types": conservation_service.get_damage_types()}
+
+
+@router.get("/conservation/preservation-levels")
+def get_preservation_levels():
+    """Liefert die standardisierten ICOM-Erhaltungsstufen I bis IV."""
+    from app.services.conservation_service import conservation_service
+    return {"status": "success", "preservation_levels": conservation_service.get_preservation_levels()}
+
+
+@router.get("/conservation/carrier-types")
+def get_carrier_types():
+    """Liefert typische historische Fototrägermaterialien."""
+    from app.services.conservation_service import conservation_service
+    return {"status": "success", "carrier_types": conservation_service.get_carrier_types()}
+
+
+@router.get("/conservation/damages")
+def get_damages_for_image(file_path: str = Query(..., description="Dateipfad des Bildes")):
+    """Liest alle Schadensannotationen für ein Archivbild."""
+    from app.services.conservation_service import conservation_service
+    damages = conservation_service.get_damages_for_image(file_path)
+    return {"status": "success", "file_path": file_path, "count": len(damages), "damages": damages}
+
+
+@router.post("/conservation/damages")
+def add_damage_annotation(
+    req: DamageAnnotationRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Fügt einem Bild eine konservatorische Schadensmarkierung hinzu."""
+    from app.services.conservation_service import conservation_service
+    op = curator.username if curator else "curator"
+    annotation = conservation_service.add_damage_annotation(
+        file_path=req.file_path,
+        damage_type=req.damage_type,
+        severity=req.severity,
+        box_x=req.box_x,
+        box_y=req.box_y,
+        box_w=req.box_w,
+        box_h=req.box_h,
+        description=req.description,
+        created_by=op,
+        auto_update_level=req.auto_update_level,
+    )
+    return {"status": "success", "annotation": annotation}
+
+
+@router.delete("/conservation/damages/{annotation_id}")
+def delete_damage_annotation(
+    annotation_id: str,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Löscht eine Schadensannotation anhand ihrer ID."""
+    from app.services.conservation_service import conservation_service
+    success = conservation_service.delete_damage_annotation(annotation_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Schadensannotation nicht gefunden.")
+    return {"status": "success", "deleted_id": annotation_id}
+
+
+@router.post("/conservation/status")
+def update_preservation_status(
+    req: PreservationStatusRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Setzt die ICOM-Erhaltungsstufe und Konservierungsnotizen für ein Archivbild."""
+    from app.services.conservation_service import conservation_service
+    try:
+        success = conservation_service.set_preservation_status(
+            file_path=req.file_path,
+            preservation_level=req.preservation_level,
+            condition_notes=req.condition_notes,
+            carrier_type=req.carrier_type,
+        )
+        if not success:
+            raise HTTPException(status_code=500, detail="Erhaltungsstatus konnte nicht aktualisiert werden.")
+        return {
+            "status": "success",
+            "file_path": req.file_path,
+            "preservation_level": req.preservation_level,
+            "condition_notes": req.condition_notes,
+            "carrier_type": req.carrier_type,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/conservation/summary")
+def get_conservation_summary():
+    """Liefert archivweite Statistiken zu Erhaltungsstufen und Schadensarten."""
+    from app.services.conservation_service import conservation_service
+    summary = conservation_service.get_conservation_summary()
+    return {"status": "success", "summary": summary}
+
+
+# =============================================================================
+# Biografisches Lebenszeit-Tracking (Kapitel 22)
+# =============================================================================
+
+class PersonBiographyRequest(BaseModel):
+    canonical_name: Optional[str] = Field(None, description="Vollständiger kanonischer Name der Person")
+    birth_year: Optional[int] = Field(None, description="Geburtsjahr (z. B. 1908)")
+    death_year: Optional[int] = Field(None, description="Sterbejahr (z. B. 1984)")
+    ordination_year: Optional[int] = Field(None, description="Jahr der Priesterweihe / Ordensprofess")
+    consecration_year: Optional[int] = Field(None, description="Jahr der Bischofsweihe / Abtsbenediktion")
+    biographical_notes: Optional[str] = Field(None, description="Biografische Notizen, Stationen, Ämter")
+    gnd_id: Optional[str] = Field(None, description="GND-Normdaten-Identifier (z. B. 118590359)")
+
+
+@router.get("/persons/{cluster_id}/biography")
+def get_person_biography(cluster_id: str):
+    """Liest die biografischen Lebensdaten zu einem Personen-Cluster."""
+    from app.services.lifeline_service import lifeline_service
+    bio = lifeline_service.get_biography(cluster_id)
+    return {"status": "success", "cluster_id": cluster_id, "biography": bio}
+
+
+@router.post("/persons/{cluster_id}/biography")
+def save_person_biography(
+    cluster_id: str,
+    req: PersonBiographyRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Speichert oder aktualisiert biografische Lebensdaten zu einem Personen-Cluster."""
+    from app.services.lifeline_service import lifeline_service
+    bio = lifeline_service.upsert_biography(
+        cluster_id=cluster_id,
+        canonical_name=req.canonical_name,
+        birth_year=req.birth_year,
+        death_year=req.death_year,
+        ordination_year=req.ordination_year,
+        consecration_year=req.consecration_year,
+        biographical_notes=req.biographical_notes,
+        gnd_id=req.gnd_id,
+    )
+    return {"status": "success", "cluster_id": cluster_id, "biography": bio}
+
+
+@router.get("/persons/{cluster_id}/timeline")
+def get_person_lifeline(cluster_id: str):
+    """Liefert chronologisch sortierte Porträts mit geschätztem Lebensalter zum Aufnahmezeitpunkt."""
+    from app.services.clustering_service import clustering_service
+    from app.services.lifeline_service import lifeline_service
+
+    details = clustering_service.get_cluster_details(cluster_id)
+    if not details:
+        raise HTTPException(status_code=404, detail=f"Personen-Cluster '{cluster_id}' nicht gefunden.")
+
+    timeline = lifeline_service.build_cluster_timeline(cluster_id=cluster_id, faces=details.get("faces", []))
+    return {"status": "success", "data": timeline}
+
+
+@router.get("/persons/lifeline-suggestions")
+def get_cross_decade_lifeline_suggestions(
+    min_year_gap: int = Query(15, ge=5, le=50, description="Mindestzeitabstand in Jahren"),
+    max_year_gap: int = Query(65, ge=20, le=90, description="Maximaler Zeitabstand in Jahren"),
+):
+    """
+    Sucht archivweit nach Personen-Clustern, die dieselbe Persönlichkeit in unterschiedlichen
+    Lebensaltern darstellen könnten (Age-Invariant Face Tracking über Jahrzehnte hinweg).
+    """
+    from app.services.clustering_service import clustering_service
+    from app.services.lifeline_service import lifeline_service
+
+    clusters = clustering_service.get_clusters(include_preview=True, include_faces=True)
+    suggestions = lifeline_service.generate_cross_decade_suggestions(
+        clusters=clusters,
+        min_year_gap=min_year_gap,
+        max_year_gap=max_year_gap,
+    )
+    return {"status": "success", "count": len(suggestions), "suggestions": suggestions}
+
+

@@ -287,7 +287,7 @@
 </tr>
 <tr>
 <td style="text-align: left;"><code>--verify-fixity</code></td>
-<td style="text-align: left;"><strong>PREMIS Fixity-Audit</strong>: Prüft die kryptographische SHA-256 Checksumme aller archivierten Originaldateien auf Bit-Rot und Dateimanipulation (100 % offline, 0 MB GPU-Overhead).</td>
+<td style="text-align: left;"><strong>PREMIS / Nestor Dual-Fixity-Audit</strong>: Prüft kryptografische <strong>SHA-256 und SHA-512</strong> Prüfsummen aller archivierten Originaldateien auf Bit-Rot und Dateimanipulation (DIN 31644, 100 % offline, 0 MB GPU-Overhead).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>--no-calculate-missing</code></td>
@@ -428,7 +428,15 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
 9. <strong>Cluster neu berechnen:</strong> Ein Klick auf <em>„Cluster neu berechnen“</em> führt das DBSCAN-Clustering über alle archivierten Gesichter erneut aus.<br />
 10. <strong>Resiliente Netzlaufwerk-Einbindung (NAS / SMB / GVFS):</strong><br />
     * Befinden sich Originalscans auf einem externen Netzlaufwerk (NAS) und dieses ist vorübergehend nicht eingehängt, zeigt das System stilvolle Ersatz-Silhouetten.<br />
-    * Sobald das NAS im Dateimanager eingehängt wird, erkennt das System die Freigabe vollautomatisch und liefert sofort die echten Gesichts-Crops und Archivbilder aus – selbst wenn sich der dynamische GNOME-GVFS-Mountpoint (z. B. durch IP- oder mDNS-Wechsel) geändert hat. Eine erneute Indexierung ist nicht erforderlich.</p>
+    * Sobald das NAS im Dateimanager eingehängt wird, erkennt das System die Freigabe vollautomatisch und liefert sofort die echten Gesichts-Crops und Archivbilder aus – selbst wenn sich der dynamische GNOME-GVFS-Mountpoint (z. B. durch IP- oder mDNS-Wechsel) geändert hat. Eine erneute Indexierung ist nicht erforderlich.<br />
+11. <strong>Biografischer Lebenszeitstrahl &amp; Altersberechnung (Button <em>„Lebenszeitstrahl“</em>):</strong><br />
+    * Öffnet ein dediziertes Biografie-Modal zur Erfassung von Lebensstationen (Geburtsjahr, Priesterweihe, Bischofsweihe, Sterbejahr, GND-Normdaten).<br />
+    * Ordnet alle Porträts der Person chronologisch an und berechnet automatisch das Lebensalter zum Aufnahmezeitpunkt (<code>Aufnahmejahr - Geburtsjahr</code>) inklusive Zuordnung zu klerikalen Lebensphasen (<em>Alumnus/Seminarist, Priesterjahre, Bischofsamt, Altersphase</em>).<br />
+12. <strong>Altersinvariante Cluster-Vorschläge (Cross-Decade Tracking):</strong><br />
+    * Das System analysiert archivweit Gesichtsmerkmale über Zeitspannen von mehr als 15 Jahren und schlägt mögliche Übereinstimmungen vor (z. B. junger Kaplan 1920 vs. gealterter Dompropst 1965).<br />
+    * Bestätigung und Zusammenführung erfolgen mit einem einzigen Klick direkt aus dem Vorschlagsbanner.<br />
+13. <strong>Revisionsdaten &amp; Historie:</strong><br />
+    * Im Header jedes Personen-Clusters dokumentiert ein Info-Widget den aktuellen Prüfstatus (<code>VERIFIED</code> oder <code>KI_AUTO</code>), das Datum der letzten Bearbeitung, den bearbeitenden Archivar sowie die lückenlose Historie früherer Namen.</p>
 <h3 id="tab-3-bestande-upload">Tab 3: Bestände &amp; Upload</h3>
 <p>Ermöglicht das Hinzufügen von Bildern direkt über die Weboberfläche:<br />
 1. <strong>Bestehende Ordner ohne Verschieben einbinden:</strong><br />
@@ -438,12 +446,27 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
    * <strong>Ordner jetzt indexieren:</strong> Bindet das Verzeichnis sicher in die Pfad-Sandbox ein (<code>ALLOWED_IMAGE_DIRS</code>) und indexiert alle Bilder inkrementell vor Ort.<br />
 2. <strong>Neue Scans per Drag-and-Drop hochladen:</strong><br />
    * Ziehen Sie Bilddateien (JPG, PNG, WEBP, TIF/TIFF) und optionale <code>.json</code>-Sidecars direkt in die gestrichelte Ablagezone.<br />
-   * Das System speichert die Dateien im Archiv und berechnet sofort alle Merkmals-Embeddings und Metadaten.</p>
-<h3 id="tab-4-digitaler-leuchttisch-archiv-export-findbuch-ead3-lido-pdf">Tab 4: Digitaler Leuchttisch &amp; Archiv-Export (Findbuch, EAD3, LIDO, PDF)</h3>
+   * Das System speichert die Dateien im Archiv und berechnet sofort alle Merkmals-Embeddings und Metadaten.<br />
+3. <strong>Resilientes Ingest-Fehlerjournal (Reject Log) &amp; Quarantäne:</strong><br />
+   * Unterhalb des Import-Bereichs dokumentiert das Fehlerjournal beschädigte, korrupte oder nicht lesbare Scans mit Zeitstempel und genauer Fehlerursache.<br />
+   * Archivare können betroffene Dateien per 1-Klick in den geschützten Ordner <code>data/quarantine/</code> verschieben oder nach Behebung erneut scannen.<br />
+4. <strong>Automatisierte Online-Backups &amp; Snapshots:</strong><br />
+   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (<code>VACUUM INTO</code>) sowie von Qdrant-Vektor-Snapshots direkt über das Webinterface.<br />
+   * Eine übersichtliche Snapshot-Tabelle listet alle Datensicherungen mit Zeitstempel und Dateigröße auf.<br />
+5. <strong>Findbuch-CSV/Excel-Synchronisation:</strong><br />
+   * Laden Sie bestehende Erschließungstabellen (CSV) hoch, um Altdaten aus ACTApro, Faust oder Excel abzugleichen.<br />
+   * Automatische Erkennung relevanter Spalten (Signatur, Titel, Datierung, etc.) mit Vorschau und 1-Klick-Zusammenführung mit vorhandenen Scans.</p>
+<h3 id="tab-4-digitaler-leuchttisch-kollektionen-stapel-katalogisierung">Tab 4: Digitaler Leuchttisch, Kollektionen &amp; Stapel-Katalogisierung</h3>
 <p>Der digitale Leuchttisch dient als visuelle Arbeitsmappe für Kuration, Ausstellungen, Publikationen und den standardisierten Datenaustausch:<br />
 1. <strong>Bilder sammeln:</strong> Fügen Sie beliebige Suchergebnisse oder Gesichts-Cluster per Klick auf das Leuchttisch-Symbol (<code>📌</code>) zur Arbeitsmappe hinzu.<br />
-2. <strong>Archivische Notizen:</strong> Zu jedem Bild auf dem Leuchttisch können arbeitsmappen-spezifische Kurationsnotizen erfasst werden.<br />
-3. <strong>Multi-Format-Export:</strong><br />
+2. <strong>Kuratoren-Kollektionen &amp; Virtuelle Ausstellungen:</strong><br />
+   * Erstellen Sie eigene thematische Mappen (z. B. <em>„Bischofsporträts 19. Jh.“</em>, <em>„Altaraufsätze Barock“</em>) mit Titel, Kurator und Erläuterungen.<br />
+   * Weisen Sie die Bilder des Leuchttischs gesammelt einer Kollektion zu oder laden Sie bestehende Kollektionen zur Weiterarbeit.<br />
+3. <strong>Stapel-Metadatenkatalogisierung &amp; Signatur-Sequenzierung:</strong><br />
+   * Markieren Sie mehrere Bilder auf dem Leuchttisch und klicken Sie auf <strong>„Stapel-Metadaten“</strong>.<br />
+   * Vergeben Sie einheitliche Angaben (Datierung, Fotograf, Rechte) und nutzen Sie die intelligente Signatur-Sequenzierung mit Zählern (<code>Archiv-2024-{seq:03d}</code> erzeugt automatisch fortlaufende Nummern <code>001</code>, <code>002</code>, <code>003</code>...).<br />
+4. <strong>Archivische Notizen:</strong> Zu jedem Bild auf dem Leuchttisch können arbeitsmappen-spezifische Kurationsnotizen erfasst werden.<br />
+5. <strong>Multi-Format-Export:</strong><br />
    * <strong>PDF-Kontaktabzug:</strong> Druckfähiges DIN-A4-Dokument (wahlweise als 2x3 Raster-Kontaktabzug oder Einzeldossier).<br />
    * <strong>Findbuch (CSV):</strong> Excel-kompatible Tabelle (UTF-8 mit BOM, Semikolon) nach ISAD(G) / Dublin Core für Archivinformationssysteme (AIS).<br />
    * <strong>EAD3 (XML):</strong> Standardkonformes <em>Encoded Archival Description Version 3</em> Findbuch nach ISAD(G) für das <em>Archivportal-D</em>, das <em>Bundesarchiv</em> und kommunale/kirchliche Fachsoftware (<em>ScopeArchiv, ACTApro, Augias</em>).<br />
@@ -461,12 +484,21 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
   * Handelt es sich um ein Vorder-/Rückseiten-Paar (z. B. <code>foto_01_r.jpg</code> und <code>foto_01_v.jpg</code> oder <code>_recto</code>/<code>_verso</code>, <code>_vorderseite</code>/<code>_rueckseite</code>, <code>_a</code>/<code>_b</code>), erkennt das System die Partnerdatei automatisch.<br />
   * In der Menüleiste erscheint der Button <strong><code>🔁 Rückseite / Vorderseite</code></strong>. Durch Klick oder die Schnelltaste <strong><code>V</code></strong> bzw. <strong><code>U</code></strong> dreht sich das Bild in einer flüssigen 3D-Karten-Animation um 180° um.<br />
   * In der Seitenleiste unter <strong>📄 Rückseite &amp; Notizen</strong> können handschriftliche Vermerke, Stempelabdrücke und Transkriptionen eingegeben und gespeichert werden. Diese Notizen werden direkt mit dem Bild verknüpft und in der Volltextsuche indexiert.<br />
-* <strong>IIIF Image API 3.0 &amp; Deep Zoom:</strong><br />
+* <strong>IIIF Image &amp; Presentation API 3.0 (Deep Zoom &amp; Externe Viewer):</strong><br />
   * Der Button <strong><code>Deep Zoom</code></strong> schaltet auf den hochauflösenden, lokalen OpenSeadragon-Kachelbetrachter um.<br />
   * Ermöglicht stufenloses Hineinzoomen bis auf die Pixelebene historischer Großformate und Glasplatten – völlig ohne RAM-Überlastung des Browsers.<br />
-  * Bietet Werkzeuge für 1:1 Pixelansicht, 90°-Drehung und Gesamteinpassung.<br />
-* <strong>Verlustfreies Drehen (JPEG DCT):</strong><br />
-  * Über die Tasten <code>↺ 90° links</code> / <code>↻ 90° rechts</code> (bzw. Taste <code>R</code>) lässt sich das Originalbild verlustfrei ohne Rekomprimierung in 90°-Schritten rotieren.<br />
+  * <strong>IIIF Presentation 3.0 Manifest:</strong> Über <code>/api/iiif/{identifier}/manifest.json</code> steht ein vollwertiges Manifest nach W3C/IIIF-Spezifikation bereit. Bei Zweiblatt-Scans (Recto/Verso) werden automatisch 2 Canvases bereitgestellt – ideal für Mirador oder Universal Viewer.<br />
+* <strong>WORM-Schutz &amp; Non-destruktive Drehungen:</strong><br />
+  * Historische Archiv-Master sind über das WORM-Prinzip (<code>ARCHIVE_READ_ONLY_MASTERS = True</code>) vor jedem Überschreiben geschützt.<br />
+  * Über die Tasten <code>↺ 90° links</code> / <code>↻ 90° rechts</code> (bzw. Taste <code>R</code>) rotierte Bilder werden non-destruktiv in der SQLite-Datenbank (<code>rotation_cw</code>) hinterlegt. Kacheln und Thumbnails werden im Cache bedarfsgerecht orientiert, während das Bildoriginal bitgenau erhalten bleibt.<br />
+* <strong>Schutzfristen, Sperrvermerke &amp; Embargo (KDG § 29 / KAO):</strong><br />
+  * Bilder und Gesichts-Cluster können mit Sperrvermerken und Embargodaten versehen werden (<code>POST /images/protection</code> bzw. <code>POST /faces/clusters/{id}/protection</code>).<br />
+  * Für Lesesaal-Gäste (<code>viewer</code>) und über die öffentliche IIIF-API werden gesperrte oder noch unter Schutzfrist stehende Bestände mit <strong>HTTP 403 Forbidden</strong> blockiert.<br />
+* <strong>Biometrie-Löschung (Purge nach KDG § 23):</strong><br />
+  * Über <code>POST /faces/clusters/{id}/purge-biometrics</code> können alle biometrischen Vektoren und Bounding-Boxes einer Person unwiderruflich gelöscht werden, während die historischen Bildmaster als denkmalpflegerisches Kulturgut erhalten bleiben.<br />
+* <strong>Revisionssicheres De-Accessioning &amp; Audit-Export:</strong><br />
+  * Vor endgültigen Löschungen erfasst das De-Accessioning-Protokoll unveränderlich Signatur, Titel, SHA-256, SHA-512 und den Rechtsgrund.<br />
+  * Über <code>GET /system/audit-log/export</code> können Audit-Trails als JSON oder CSV für Datenschutzprüfungen heruntergeladen werden.<br />
 * <strong>Bildausschnitt-Suche (Crop-to-Search):</strong><br />
   * Klicken Sie auf <strong>„Ausschnitt suchen“</strong> und ziehen Sie mit der Maus einen Rahmen um ein Motivdetail (z. B. ein Altaraufsatz, Wappen, liturgisches Gerät oder Inschrift).<br />
   * Das Backend schneidet das Detail zu, berechnet das Embedding und findet alle Scans mit diesem oder ähnlichen Motiven.<br />
@@ -483,8 +515,15 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
 * <strong>Normdaten-Anreicherung (GND &amp; Iconclass) &amp; Trägererkennung:</strong><br />
   * <strong>Thesaurus-Vorschläge:</strong> Über die integrierte Offline-Normdatenbank schlägt das System passende GND-Begriffe (Personen, Sakralbauten, liturgische Gefäße, Paramente) und Iconclass-Notationen vor.<br />
   * <strong>Physikalische Trägeranalyse:</strong> Erkennt automatisch historische Foto-Verfahren (Albuminabzüge im Sepiaton, Silbergelatine-SW-Abzüge, Cyanotypien / Eisenblaudrucke) und schätzt historische Formate (z. B. Carte de Visite).<br />
-* <strong>Langzeit-Bestandserhaltung &amp; PREMIS 3.0 Export:</strong><br />
-  * Über das Aktionsmenü kann ein standardkonformer <strong>PREMIS 3.0 XML-Datensatz</strong> nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit (SHA-256) und den Lebenszyklus des Digitalisats für übergeordnete Archive.<br />
+* <strong>Konservatorische Zustandsdokumentation &amp; Schadenskartierung:</strong><br />
+  * Im Tab <strong>„Zustand &amp; Schäden“</strong> können Restauratoren und Archivare Erhaltungsstufen nach DIN EN 16095 / ICOM-CC vergeben (Stufe I <em>Stabil</em>, Stufe II <em>Gut</em>, Stufe III <em>Gefährdet</em>, Stufe IV <em>Akut gefährdet / Quarantäne</em>).<br />
+  * <strong>Interaktive Schadenskartierung:</strong> Zeichnen Sie mit der Maus Bounding-Boxen um Schäden direkt auf dem Bildscan (unterstützt <em>Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Fehlstellen, Vergilbung, Verschmutzung</em>).<br />
+  * Das System schlägt automatisch Erhaltungsstufen vor (<code>suggest_preservation_level</code>) und bettet diese normkonform in das PREMIS-3.0-XML (<code>&lt;premis:preservationLevel&gt;</code>) ein.<br />
+* <strong>Bistums-Gazetteer &amp; Historische Georeferenzierung:</strong><br />
+  * Wählen Sie in der Seitenleiste Pfarreien, Dekanate und historische Kirchengebäude aus der integrierten Geodatenbank aus.<br />
+  * GPS-Koordinaten werden automatisch verknüpft und können im Suchfrontend zur regionalen Eingrenzung genutzt werden.<br />
+* <strong>Langzeit-Bestandserhaltung &amp; PREMIS 3.0 Export (Dual-Fixity &amp; Preservation Level):</strong><br />
+  * Über das Aktionsmenü kann ein standardkonformer <strong>PREMIS 3.0 XML-Datensatz</strong> nach ISO 14721 heruntergeladen werden. Er belegt die kryptografische Unversehrtheit über <strong>Dual-Checksummen (SHA-256 und SHA-512)</strong>, den ICOM-Erhaltungszustand und den vollständigen Lebenszyklus des Digitalisats für übergeordnete Archive.<br />
 * <strong>Adobe XMP Sidecars:</strong><br />
   * Über das Dropdown-Menü <strong>„XMP“</strong> lassen sich Dublin-Core-konforme <code>.xmp</code>-Metadaten-Dateien herunterladen oder direkt neben dem Original-Masterbild auf der Festplatte sichern.<br />
 * <strong>Navigation &amp; Schließen:</strong><br />
@@ -595,14 +634,15 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
    # SQLite-Metadaten &amp; Personenzuweisungen
    cp data/archive_metadata.db /pfad/zum/backup/</code><br />
 3. Qdrant wieder starten: <code>docker compose start</code></p>
-<h3 id="bitstream-preservation-fixity-prufung-premis-oais">Bitstream Preservation &amp; Fixity-Prüfung (PREMIS / OAIS)</h3>
+<h3 id="bitstream-preservation-fixity-prufung-premis-oais-din-31644">Bitstream Preservation &amp; Fixity-Prüfung (PREMIS / OAIS / DIN 31644)</h3>
 <p>Zum Schutz vor unbemerktem Datenverlust durch Bit-Rot (schleichende Zersetzung magnetischer oder optischer Datenträger) oder versehentliche Dateimodifikationen:<br />
-* Das System berechnet bei jedem Ingest automatisch eine kryptographische <strong>SHA-256 Prüfsumme</strong> und speichert diese manipulationsgeschützt in SQLite (<code>metadata.sha256</code>) und Qdrant.<br />
-* <strong>Regelmäßiges Unversehrtheits-Audit:</strong> Führen Sie periodisch (z. B. monatlich per Cronjob) den Fixity-Prüfbefehl aus:<br />
+* Das System berechnet bei jedem Ingest automatisch kryptografische <strong>Dual-Prüfsummen (SHA-256 und SHA-512)</strong> und speichert diese manipulationsgeschützt in SQLite (<code>metadata.sha256</code>, <code>metadata.sha512</code>) und Qdrant.<br />
+* <strong>Autonomer Fixity-Heartbeat-Scheduler:</strong> Der FastAPI-Server startet beim Hochfahren automatisch einen ressourcenschonenden Hintergrundwächter (<code>FixityHeartbeatScheduler</code>), der die Bestände in periodischen Zyklen kontinuierlich auf Bit-Rot auditiert, ohne dass manuelle Cronjobs eingerichtet werden müssen.<br />
+* <strong>Regelmäßiges Unversehrtheits-Audit via CLI:</strong> Sie können das Unversehrtheits-Audit jederzeit auch manuell über die Konsole ausführen:<br />
 <code>bash
   .venv/bin/python indexer.py --verify-fixity</code><br />
 * Das Tool vergleicht die aktuellen Byte-Streams aller archivierten Master-Dateien mit den archivierten Hashes und gibt einen strukturierten Audit-Bericht aus:<br />
-  * <code>Intakt</code>: Die Datei ist auf Bit-Ebene 100 % unverändert erhalten.<br />
+  * <code>Intakt</code>: Die Datei ist auf Bit-Ebene anhand beider kryptografischer Hashes (SHA-256 + SHA-512) zu 100 % unverändert erhalten.<br />
   * <code>Neu initialisiert</code>: Für Altbestände wurde die initiale Fixity-Baseline gesetzt.<br />
   * <code>Beschädigt / Bit-Rot</code>: Alarm! Die Prüfsumme weicht ab (z. B. Hardwaredefekt oder Dateimanipulation).<br />
   * <code>Fehlend</code>: Die Master-Datei existiert nicht mehr am gespeicherten Pfad (z. B. versehentlich verschoben oder Netzlaufwerk getrennt).<br />
@@ -610,6 +650,14 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
   * <code>0</code>: Alle Dateien intakt.<br />
   * <code>1</code>: Fehlende Dateien entdeckt.<br />
   * <code>2</code>: Korrupte Dateien (Bit-Rot) entdeckt.</p>
+<h3 id="nativer-kernel-cifs-mount-fur-netzlaufwerke-nas-smb">Nativer Kernel-CIFS-Mount für Netzlaufwerke (NAS / SMB)</h3>
+<p>Liegen Bildmaster auf einem NAS, wird dringend empfohlen, dieses nicht über den GNOME-Desktop (GVFS) unter <code>/run/user/1000/gvfs/...</code> anzubinden, sondern als nativen Linux-Kernel-Mount:<br />
+* Verhindert Einfrieren bei Netzwerklatenzen im Kernel <code>D-State</code>.<br />
+* Bis zu 5-mal höherer Datendurchsatz bei der Indexierung.<br />
+* Einrichtungsassistent: <code>sudo bash scripts/mount_archive_cifs.sh /mnt/archiv_nas</code><br />
+* Detaillierte Anleitung: <a href="docs/cifs_nas_einbindung.md">docs/cifs_nas_einbindung.md</a>.</p>
+<h3 id="performance-tuning-fur-standard-buro-pcs">Performance-Tuning für Standard-Büro-PCs</h3>
+<p>Hinweise und optimale Batch-Größen für Standard-Bürorechner ohne dedizierte GPU (Intel Core i5/i7, 16 GB RAM, reine CPU-Berechnung) finden Sie im Leitfaden <a href="docs/performance_tuning.md">docs/performance_tuning.md</a>.</p>
 <h3 id="fehlerbehebung">Fehlerbehebung</h3>
 <h4 id="verbindung-zum-server-unter-localhost8000-fehlgeschlagen">„Verbindung zum Server unter localhost:8000 fehlgeschlagen“</h4>
 <ul>
