@@ -1,8 +1,16 @@
+import base64
 import tempfile
 from pathlib import Path
 from datetime import datetime, timedelta
+from unittest.mock import MagicMock
 
-from app.services.metadata_db import MetadataDatabase
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.api.deps import get_qdrant_service
+from app.core.config import settings
+from app.main import app
+from app.services.metadata_db import MetadataDatabase, metadata_db
 from app.services.iiif_service import IIIFService
 
 
@@ -158,3 +166,86 @@ def test_iiif_blocked_embargo_protection(tmp_path: Path):
         assert db.is_item_blocked(decoded) is True
     finally:
         settings.ALLOWED_IMAGE_DIRS = orig_dirs
+
+
+def _basic_auth_header(username: str, password: str) -> dict:
+    token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+    return {"Authorization": f"Basic {token}"}
+
+
+def test_http_kdg_blocked_item_endpoints(tmp_path: Path):
+    """Prüft HTTP-Sperre (403 für Lesesaal/Viewer, 200 für Archivar) auf Serve-, Details- und IIIF-Routen."""
+    test_file = (tmp_path / "kdg_http_protected.jpg").resolve()
+    Image.new("RGB", (64, 64), color=(120, 40, 40)).save(test_file, "JPEG")
+
+    orig_dirs = list(settings.ALLOWED_IMAGE_DIRS)
+    settings.ALLOWED_IMAGE_DIRS = orig_dirs + [str(tmp_path.resolve())]
+
+    mock_qdrant = MagicMock()
+    mock_qdrant.client.scroll.return_value = ([], None)
+    app.dependency_overrides[get_qdrant_service] = lambda: mock_qdrant
+
+    curator_headers = _basic_auth_header(
+        settings.AUTH_DEFAULT_CURATOR_USER,
+        settings.AUTH_DEFAULT_CURATOR_PASSWORD,
+    )
+    viewer_headers = _basic_auth_header(
+        settings.AUTH_DEFAULT_VIEWER_USER,
+        settings.AUTH_DEFAULT_VIEWER_PASSWORD,
+    )
+
+    try:
+        metadata_db.set_item_protection(
+            file_path=str(test_file),
+            is_blocked=True,
+            protection_reason="KDG § 29 HTTP-Integrationstest",
+            access_status="BLOCKED",
+            operator="test_curator",
+        )
+        identifier = IIIFService().encode_identifier(test_file)
+        client = TestClient(app)
+
+        for url in [
+            "/images/serve",
+            "/images/details",
+            f"/api/iiif/{identifier}/info.json",
+        ]:
+            params = {"path": str(test_file)} if not url.startswith("/api/iiif/") else None
+
+            resp_anon = client.get(url, params=params)
+            assert resp_anon.status_code == 403, f"Anonym sollte 403 auf {url} erhalten, bekam {resp_anon.status_code}"
+
+            resp_viewer = client.get(url, params=params, headers=viewer_headers)
+            assert resp_viewer.status_code == 403, f"Viewer sollte 403 auf {url} erhalten, bekam {resp_viewer.status_code}"
+
+            resp_curator = client.get(url, params=params, headers=curator_headers)
+            assert resp_curator.status_code == 200, f"Archivar sollte 200 auf {url} erhalten, bekam {resp_curator.status_code}: {resp_curator.text}"
+    finally:
+        app.dependency_overrides.pop(get_qdrant_service, None)
+        settings.ALLOWED_IMAGE_DIRS = orig_dirs
+        conn = metadata_db._get_connection()
+        try:
+            conn.execute("DELETE FROM metadata WHERE file_path = ?", (str(test_file),))
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def test_findbuch_preview_path_traversal_rejected(tmp_path: Path):
+    """Prüft, dass /api/archive/findbuch/preview Pfade außerhalb erlaubter Verzeichnisse oder unzulässige Endungen mit 403 ablehnt."""
+    outside_csv = (tmp_path / "outside_findbuch.csv").resolve()
+    outside_csv.write_text("signatur;titel\nA-1;Test\n", encoding="utf-8")
+
+    curator_headers = _basic_auth_header(
+        settings.AUTH_DEFAULT_CURATOR_USER,
+        settings.AUTH_DEFAULT_CURATOR_PASSWORD,
+    )
+    client = TestClient(app)
+
+    for bad_path in ["/etc/passwd", str(outside_csv)]:
+        resp = client.post(
+            "/api/archive/findbuch/preview",
+            data={"file_path": bad_path},
+            headers=curator_headers,
+        )
+        assert resp.status_code == 403, f"Erwartet 403 für {bad_path}, bekam {resp.status_code}: {resp.text}"

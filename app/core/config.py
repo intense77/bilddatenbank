@@ -1,3 +1,5 @@
+from typing import Optional
+
 try:
     from pydantic_settings import BaseSettings, SettingsConfigDict
     from pydantic import Field
@@ -97,6 +99,16 @@ class Settings(BaseSettings):
         description="Intervall für den automatischen Fixity-Hintergrundwächter in Stunden (Standard: 168h = 7 Tage)."
     )
 
+    # Automatische Online-Backups (SQLite WAL + Qdrant-Snapshots)
+    BACKUP_AUTO_ENABLED: bool = Field(
+        default=False,
+        description="Aktiviert den periodischen Hintergrund-Scheduler für automatische SQLite- und Qdrant-Backups."
+    )
+    BACKUP_AUTO_INTERVAL_HOURS: int = Field(
+        default=24,
+        description="Intervall für automatische System-Backups in Stunden (Standard: 24h)."
+    )
+
     # Server-Binding & Netzwerksicherheit (127.0.0.1 schützt vor unberechtigtem LAN-Zugriff)
     SERVER_HOST: str = Field(default="127.0.0.1", description="Netzwerk-Binding (127.0.0.1 für lokale Datensicherheit, 0.0.0.0 für LAN)")
     SERVER_PORT: int = Field(default=8000, description="Server-Port")
@@ -111,6 +123,10 @@ class Settings(BaseSettings):
     AUTH_LESESAAL_ANONYMOUS: bool = Field(
         default=True,
         description="Erlaubt unauthentifizierten Nutzern den Lesesaal-Modus (Viewer). Bei False ist vor der Recherche ein Login nötig."
+    )
+    AUTH_DEMO_MODE: bool = Field(
+        default=False,
+        description="Blendet im Login-Modal Schnell-Login-Buttons für Test-/Schulungszwecke ein.",
     )
     AUTH_DEFAULT_ADMIN_USER: str = Field(default="admin", description="Standard-Admin-Benutzername")
     AUTH_DEFAULT_ADMIN_PASSWORD: str = Field(default="archivadmin2026", description="Standard-Admin-Passwort für Initial-Seeding")

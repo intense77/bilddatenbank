@@ -1,5 +1,6 @@
 import io
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 import re
@@ -13,10 +14,13 @@ from app.core.config import settings
 from app.core.security import validate_safe_image_path
 from app.core.auth import (
     User,
+    ensure_item_accessible,
     require_admin,
     require_curator,
     require_viewer,
     get_current_user,
+    is_cluster_blocked_for_user,
+    is_item_blocked_for_user,
     is_viewer_only,
 )
 from app.api.deps import (
@@ -294,10 +298,23 @@ def item_matches_facets(
     return True
 
 
+def _ensure_export_items_accessible(items: List[Any], current_user: Optional[User]) -> None:
+    """Blockiert Exporte für Lesesaal-Nutzer, sobald mindestens ein Dokument gesperrt ist (KDG § 29)."""
+    if not is_viewer_only(current_user):
+        return
+    for it in items:
+        fp = getattr(it, "file_path", None) if not isinstance(it, dict) else it.get("file_path")
+        ensure_item_accessible(
+            fp,
+            current_user,
+            detail="Export verweigert: Mindestens ein ausgewähltes Dokument unterliegt einer aktiven archivischen Schutzfrist (KDG § 29).",
+        )
+
+
 # --- Endpunkte ---
 
 @router.get("/search/facets")
-def get_search_facets():
+def get_search_facets(current_user: Optional[User] = Depends(get_current_user)):
     """
     Liefert aggregierte Facetten für die historische Recherche:
     - Zeitraum & Jahresgrenzen für die Zeitleiste
@@ -327,6 +344,7 @@ def search_semantic(
     clip_service: ClipService = Depends(get_clip_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
     variant_service: VariantService = Depends(get_variant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Vektorisiert den Suchtext via CLIP und führt Vektorsuche in `archive_images` durch.
@@ -421,6 +439,8 @@ def search_semantic(
             payload = rec.payload or {}
             file_path = payload.get("file_path") or payload.get("image_path", "")
             if not file_path:
+                continue
+            if is_item_blocked_for_user(file_path, current_user):
                 continue
             meta_sq = metadata_db.get_metadata(file_path)
             if not item_matches_facets(
@@ -555,6 +575,8 @@ def search_semantic(
             if is_match:
                 img_path = p.get("file_path") or p.get("image_path")
                 if img_path:
+                    if is_cluster_blocked_for_user(p.get("cluster_id"), current_user) or is_item_blocked_for_user(img_path, current_user):
+                        continue
                     meta_sq = metadata_db.get_metadata(img_path)
                     if not item_matches_facets(
                         payload=p,
@@ -590,6 +612,8 @@ def search_semantic(
         for c in sqlite_clusters:
             c_id = c.get("id")
             c_name = c.get("name")
+            if is_cluster_blocked_for_user(c_id, current_user):
+                continue
             if c_id and c_name:
                 matching_person_labels.add(c_name)
                 if q_clean == c_name.strip().lower():
@@ -607,6 +631,8 @@ def search_semantic(
                     cp = cr.payload or {}
                     img_path = cp.get("file_path") or cp.get("image_path")
                     if img_path:
+                        if is_item_blocked_for_user(img_path, current_user):
+                            continue
                         meta_sq = metadata_db.get_metadata(img_path)
                         if not item_matches_facets(
                             payload=cp,
@@ -658,6 +684,8 @@ def search_semantic(
                 m_path = row.get("file_path")
                 if not m_path or m_path in matched_person_images or m_path in matched_metadata_images:
                     continue
+                if is_item_blocked_for_user(m_path, current_user):
+                    continue
                 if not item_matches_facets(
                     payload=row,
                     file_path=m_path,
@@ -698,7 +726,7 @@ def search_semantic(
                     rv_rel = recto_verso_service.detect_relationship(m_path)
                     if rv_rel and rv_rel.get("role") == "verso" and rv_rel.get("companion_path"):
                         recto_p = rv_rel["companion_path"]
-                        if recto_p not in matched_person_images and recto_p not in matched_metadata_images:
+                        if recto_p not in matched_person_images and recto_p not in matched_metadata_images and not is_item_blocked_for_user(recto_p, current_user):
                             recto_row = metadata_db.get_metadata(recto_p) or {
                                 "file_path": recto_p,
                                 "file_name": rv_rel.get("companion_name"),
@@ -1004,6 +1032,13 @@ def search_semantic(
             )
         ]
 
+    # KDG § 29: Gesperrte Bilder vor Varianten-Stacking für Lesesaal-Gäste ausfiltern
+    if is_viewer_only(current_user):
+        sorted_results = [
+            r for r in sorted_results
+            if not is_item_blocked_for_user(r.file_path, current_user)
+        ]
+
     # Varianten und Duplikate optional zu Bildstapeln zusammenfassen
     if stack_variants:
         sorted_results = variant_service.stack_search_results(sorted_results, similarity_threshold=0.92)
@@ -1020,6 +1055,7 @@ async def search_faces_by_image(
     score_threshold: Optional[float] = Query(default=None, ge=-1.0, le=1.0, description="Mindest-Score"),
     face_service: FaceService = Depends(get_face_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Nimmt ein hochgeladenes Bild oder einen Crop, extrahiert das Gesicht
@@ -1064,6 +1100,11 @@ async def search_faces_by_image(
     results = []
     for hit in hits:
         payload = hit.payload or {}
+        hit_path = payload.get("file_path") or payload.get("image_path", "")
+        hit_cluster_id = payload.get("cluster_id")
+        if is_viewer_only(current_user):
+            if is_item_blocked_for_user(hit_path, current_user) or is_cluster_blocked_for_user(hit_cluster_id, current_user):
+                continue
         orig_w = payload.get("orig_width")
         orig_h = payload.get("orig_height")
         bbox = payload.get("bbox", [0, 0, 0, 0])
@@ -1081,13 +1122,13 @@ async def search_faces_by_image(
             FaceSearchResult(
                 id=str(hit.id),
                 score=hit.score,
-                file_path=payload.get("file_path") or payload.get("image_path", ""),
+                file_path=hit_path,
                 bbox=bbox,
                 bbox_percent=bbox_pct,
                 orig_width=orig_w,
                 orig_height=orig_h,
                 det_score=payload.get("det_score", 1.0),
-                cluster_id=payload.get("cluster_id"),
+                cluster_id=hit_cluster_id,
                 label=payload.get("label"),
             )
         )
@@ -1588,6 +1629,7 @@ def sync_cluster_labels(
 def serve_image(
     path: str = Query(..., description="Lokaler Dateipfad des Archivbildes"),
     max_dim: Optional[int] = Query(default=None, description="Optional: Maximale Kantenlänge für schnelle Vorschau"),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert ein Bild aus dem lokalen Archiv-Dateisystem sicher aus.
@@ -1595,6 +1637,7 @@ def serve_image(
     konvertiert TIFF/CMYK automatisch in WebP/JPEG und nutzt den schnellen Thumbnail-Cache.
     """
     file_path = validate_safe_image_path(path)
+    ensure_item_accessible(str(file_path.resolve()), current_user)
     suffix = file_path.suffix.lower()
 
     # Virtuelle Drehung aus Metadaten auslesen
@@ -1664,6 +1707,7 @@ def get_image_details(
     Gibt Metadaten und alle in diesem Bild erkannten Gesichter (inkl. Bounding Boxes und Cluster-Infos) zurück.
     """
     file_path = validate_safe_image_path(path)
+    ensure_item_accessible(str(file_path.resolve()), current_user)
 
     try:
         with Image.open(file_path) as raw_img:
@@ -1757,9 +1801,13 @@ def get_image_details(
             "curation_status": p.get("curation_status") or ("VERIFIED" if label else "KI_AUTO"),
         })
 
-    # KDG § 11 / DSGVO Art. 9: Lesesaal-Gäste sehen nur archivisch verifizierte Gesichtsidentitäten
+    # KDG § 11 / § 29 / DSGVO Art. 9: Lesesaal-Gäste sehen nur archivisch verifizierte, ungesperrte Gesichtsidentitäten
     if is_viewer_only(current_user):
-        faces = [f for f in faces if f.get("curation_status") == "VERIFIED"]
+        faces = [
+            f for f in faces
+            if f.get("curation_status") == "VERIFIED"
+            and not is_cluster_blocked_for_user(f.get("cluster_id"), current_user)
+        ]
 
     # Metadaten: Zuerst in relationaler SQLite-Datenbank nachschlagen
     metadata: Dict[str, Any] = {}
@@ -1780,6 +1828,21 @@ def get_image_details(
                 "fixity_status": db_meta.get("fixity_status") or "OK",
                 "sha256": db_meta.get("sha256"),
                 "last_fixity_check": db_meta.get("last_fixity_check"),
+                "latitude": db_meta.get("latitude"),
+                "longitude": db_meta.get("longitude"),
+                "parish_id": db_meta.get("parish_id"),
+                "diocese": db_meta.get("diocese"),
+                "deanery": db_meta.get("deanery"),
+                "parish": db_meta.get("parish"),
+                "church_name": db_meta.get("church_name"),
+                "building_type": db_meta.get("building_type"),
+                "preservation_level": db_meta.get("preservation_level") or "I",
+                "condition_notes": db_meta.get("condition_notes"),
+                "carrier_type": db_meta.get("carrier_type"),
+                "is_blocked": bool(db_meta.get("is_blocked", 0)),
+                "embargo_until": db_meta.get("embargo_until"),
+                "protection_reason": db_meta.get("protection_reason"),
+                "access_status": db_meta.get("access_status") or "PUBLIC",
                 "source": "sqlite",
             }
     except Exception as e:
@@ -2223,6 +2286,7 @@ def export_processed_image_endpoint(
     invert: Optional[bool] = Query(None, description="Negativ-Invertierung"),
     crop: Optional[str] = Query(None, description="Crop als JSON-String"),
     qdrant: QdrantService = Depends(get_qdrant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Wendet non-destruktive Transformations-Parameter via Pillow serverseitig
@@ -2231,6 +2295,7 @@ def export_processed_image_endpoint(
     """
     import json
     file_path = validate_safe_image_path(path)
+    ensure_item_accessible(str(file_path.resolve()), current_user)
     abs_path_str = str(file_path.resolve())
 
     # Lade gespeicherte Settings aus SQLite als Basis
@@ -2285,11 +2350,13 @@ def search_similar_images(
     clip_service: ClipService = Depends(get_clip_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
     variant_service: VariantService = Depends(get_variant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Sucht optisch ähnliche Bilder zu einem vorhandenen Archivbild mittels CLIP-Embedding.
     """
     path = validate_safe_image_path(image_path)
+    ensure_item_accessible(str(path.resolve()), current_user)
 
     try:
         image_vector = clip_service.embed_image(path)
@@ -2302,6 +2369,8 @@ def search_similar_images(
     for hit in hits:
         p = hit.payload or {}
         fp = p.get("file_path") or p.get("image_path", "")
+        if is_item_blocked_for_user(fp, current_user):
+            continue
         results.append(
             SemanticSearchResult(
                 id=str(hit.id),
@@ -2330,6 +2399,7 @@ def search_by_crop(
     clip_service: ClipService = Depends(get_clip_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
     variant_service: VariantService = Depends(get_variant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Crop-to-Search (Bildausschnitt-Suche):
@@ -2337,6 +2407,7 @@ def search_by_crop(
     erzeugt das 512-dim OpenCLIP-Embedding und sucht visuell ähnliche Details im Gesamtarchiv.
     """
     file_path = validate_safe_image_path(request.image_path)
+    ensure_item_accessible(str(file_path.resolve()), current_user)
 
     try:
         img = load_image_rgb(file_path)
@@ -2380,6 +2451,8 @@ def search_by_crop(
     for hit in hits:
         p = hit.payload or {}
         fp = p.get("file_path") or p.get("image_path", "")
+        if is_item_blocked_for_user(fp, current_user):
+            continue
         results.append(
             SemanticSearchResult(
                 id=str(hit.id),
@@ -2408,17 +2481,24 @@ def get_image_variants(
     limit: int = Query(default=25, ge=1, le=100),
     score_threshold: float = Query(default=0.88, ge=0.5, le=1.0),
     variant_service: VariantService = Depends(get_variant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Sucht gezielt alle Duplikate, Größen-/Ausschnittsvarianten und Serienaufnahmen
     zu einem ausgewählten Bild im Gesamtbestand.
     """
     file_path = validate_safe_image_path(path)
-    return variant_service.find_variants_for_image(
+    ensure_item_accessible(str(file_path.resolve()), current_user)
+    res = variant_service.find_variants_for_image(
         image_path=file_path,
         limit=limit,
         score_threshold=score_threshold,
     )
+    if is_viewer_only(current_user) and isinstance(res, dict):
+        filtered = [v for v in res.get("variants", []) if not is_item_blocked_for_user(v.get("file_path"), current_user)]
+        res["variants"] = filtered
+        res["total_variants"] = len(filtered)
+    return res
 
 
 @router.get("/archive/variant-clusters")
@@ -2427,16 +2507,36 @@ def get_variant_clusters(
     min_samples: int = Query(default=2, ge=2, le=20, description="Mindestanzahl Bilder pro Stapel"),
     limit_groups: int = Query(default=100, ge=1, le=500),
     variant_service: VariantService = Depends(get_variant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert archivweite Duplikat- und Variantengruppen (Serienaufnahmen, Repros),
     damit Archivare redundante oder zusammenhängende Scans überblicken können.
     """
-    return variant_service.get_archive_variant_clusters(
+    res = variant_service.get_archive_variant_clusters(
         eps=eps,
         min_samples=min_samples,
         limit_groups=limit_groups,
     )
+    if is_viewer_only(current_user) and isinstance(res, dict):
+        filtered_groups = []
+        total_stacked = 0
+        for g in res.get("groups", []):
+            rep = g.get("representative") or {}
+            if is_item_blocked_for_user(rep.get("file_path"), current_user):
+                continue
+            items = [it for it in g.get("items", []) if not is_item_blocked_for_user(it.get("file_path"), current_user)]
+            if len(items) < min_samples:
+                continue
+            g["items"] = items
+            g["count"] = len(items)
+            total_stacked += len(items)
+            filtered_groups.append(g)
+        res["groups"] = filtered_groups
+        res["total_groups"] = len(filtered_groups)
+        res["showing_groups"] = len(filtered_groups)
+        res["total_stacked_images"] = total_stacked
+    return res
 
 
 @router.delete("/images/record")
@@ -2587,13 +2687,18 @@ class PdfExportRequest(BaseModel):
 
 
 @router.post("/export/pdf")
-def export_pdf(request: PdfExportRequest):
+def export_pdf(
+    request: PdfExportRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Erstellt ein professionelles, druckfähiges DIN-A4-PDF (Kontaktabzug oder Einzeldossier)
     aus den übergebenen Bildern des digitalen Leuchttischs.
     """
     from datetime import datetime
     from app.services.pdf_export_service import pdf_export_service
+
+    _ensure_export_items_accessible(request.items, current_user)
 
     items_dict = [it.model_dump() for it in request.items]
 
@@ -2646,6 +2751,7 @@ class XmpBatchRequest(BaseModel):
 def get_image_xmp(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
     qdrant: QdrantService = Depends(get_qdrant_service),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert die standardkonforme Adobe XMP Sidecar-Datei (XML) für ein einzelnes Bild.
@@ -2653,6 +2759,7 @@ def get_image_xmp(
     """
     from app.services.xmp_service import xmp_service
     file_path = validate_safe_image_path(path)
+    ensure_item_accessible(str(file_path.resolve()), current_user)
 
     meta = {}
     persons = []
@@ -2702,6 +2809,7 @@ def write_image_xmp(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
     force_mirror: bool = Query(default=False, description="Erzwinge Speicherung im lokalen Spiegelordner"),
     qdrant: QdrantService = Depends(get_qdrant_service),
+    curator: Optional[User] = Depends(require_curator),
 ):
     """
     Schreibt die XMP-Sidecar-Datei physisch auf die Festplatte (bevorzugt neben dem Masterbild,
@@ -2747,12 +2855,17 @@ def write_image_xmp(
 
 
 @router.post("/export/xmp-zip")
-def export_xmp_zip(request: XmpBatchRequest):
+def export_xmp_zip(
+    request: XmpBatchRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Bündelt XMP-Sidecars für eine Liste ausgewählter Bilder in ein ZIP-Archiv.
     """
     from datetime import datetime
     from app.services.xmp_service import xmp_service
+
+    _ensure_export_items_accessible(request.items, current_user)
 
     items_dict = [it.model_dump() for it in request.items]
     zip_bytes = xmp_service.generate_zip_export(items_dict)
@@ -2777,7 +2890,10 @@ class FindbuchExportRequest(BaseModel):
 
 
 @router.post("/export/findbuch-csv")
-def export_findbuch_csv(request: FindbuchExportRequest):
+def export_findbuch_csv(
+    request: FindbuchExportRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Erzeugt ein archivisches Findbuch als Excel-kompatible CSV-Datei (UTF-8 mit BOM, Semikolon-getrennt)
     gemäß ISAD(G) / Dublin Core Standards.
@@ -2785,6 +2901,8 @@ def export_findbuch_csv(request: FindbuchExportRequest):
     import csv
     import io
     from datetime import datetime
+
+    _ensure_export_items_accessible(request.items, current_user)
 
     output = io.StringIO()
     writer = csv.writer(output, delimiter=";", quoting=csv.QUOTE_MINIMAL, lineterminator="\r\n")
@@ -2838,13 +2956,18 @@ def export_findbuch_csv(request: FindbuchExportRequest):
 
 
 @router.post("/export/ead-xml")
-def export_ead_xml(request: FindbuchExportRequest):
+def export_ead_xml(
+    request: FindbuchExportRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Erzeugt ein standardkonformes EAD3-XML-Paket (Encoded Archival Description)
     nach ISAD(G) für Archivportale (Archivportal-D, Bundesarchiv) und AIS (ScopeArchiv, ACTApro).
     """
     from datetime import datetime
     from app.services.ead_lido_service import ead_lido_service
+
+    _ensure_export_items_accessible(request.items, current_user)
 
     items_dict = [it.model_dump() for it in request.items]
     xml_bytes = ead_lido_service.generate_ead3(
@@ -2866,13 +2989,18 @@ def export_ead_xml(request: FindbuchExportRequest):
 
 
 @router.post("/export/lido-xml")
-def export_lido_xml(request: FindbuchExportRequest):
+def export_lido_xml(
+    request: FindbuchExportRequest,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Erzeugt ein standardkonformes LIDO 1.1 XML-Paket (Lightweight Information Describing Objects)
     für Museen, Sammlungen, die Deutsche Digitale Bibliothek (DDB) und Europeana.
     """
     from datetime import datetime
     from app.services.ead_lido_service import ead_lido_service
+
+    _ensure_export_items_accessible(request.items, current_user)
 
     items_dict = [it.model_dump() for it in request.items]
     xml_bytes = ead_lido_service.generate_lido(

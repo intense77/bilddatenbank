@@ -3,6 +3,7 @@ import re
 import json
 import logging
 from pathlib import Path
+from typing import Set, Union
 try:
     from fastapi import HTTPException
 except ImportError:
@@ -141,14 +142,22 @@ def register_allowed_archive_dir(new_dir: Union[str, Path], persist: bool = True
     return p
 
 
-def validate_safe_image_path(path_input: Union[str, Path]) -> Path:
+ALLOWED_FINDBUCH_EXTENSIONS: Set[str] = {".csv", ".tsv", ".txt", ".xml"}
+
+
+def _validate_safe_path(
+    path_input: Union[str, Path],
+    allowed_extensions: Set[str],
+    not_found_detail: str = "Datei nicht gefunden.",
+    ext_detail_prefix: str = "Dateiformat",
+) -> Path:
     """
     Validiert einen Dateipfad gegen Path-Traversal und nicht erlaubte Dateitypen:
     1. Wandelt den Pfad in einen absoluten, aufgelösten kanonischen Pfad um (eliminiert '../').
     2. Prüft, ob die Datei existiert und eine reguläre Datei ist.
-    3. Prüft, ob die Dateiendung ein zulässiges Bildformat ist.
+    3. Prüft, ob die Dateiendung zulässig ist.
     4. Prüft, ob die Datei innerhalb eines der erlaubten Archiv-Verzeichnisse liegt.
-    
+
     Wirft HTTPException (400, 403 oder 404) bei Verstößen.
     """
     if not path_input:
@@ -161,13 +170,13 @@ def validate_safe_image_path(path_input: Union[str, Path]) -> Path:
 
     # Prüfung 1: Existenz
     if not candidate_path.is_file():
-        raise HTTPException(status_code=404, detail="Bilddatei nicht gefunden.")
+        raise HTTPException(status_code=404, detail=not_found_detail)
 
-    # Prüfung 2: Erlaubtes Bildformat
-    if candidate_path.suffix.lower() not in ALLOWED_IMAGE_EXTENSIONS:
+    # Prüfung 2: Erlaubtes Dateiformat
+    if candidate_path.suffix.lower() not in allowed_extensions:
         raise HTTPException(
             status_code=403,
-            detail=f"Dateiformat '{candidate_path.suffix}' ist aus Sicherheitsgründen nicht zugelassen.",
+            detail=f"{ext_detail_prefix} '{candidate_path.suffix}' ist aus Sicherheitsgründen nicht zugelassen.",
         )
 
     # Prüfung 3: Sandboxing (Verzeichnisgrenzen)
@@ -195,3 +204,23 @@ def validate_safe_image_path(path_input: Union[str, Path]) -> Path:
         )
 
     return candidate_path
+
+
+def validate_safe_image_path(path_input: Union[str, Path]) -> Path:
+    """Validiert einen Bild-Dateipfad gegen Path-Traversal und unzulässige Formate."""
+    return _validate_safe_path(
+        path_input=path_input,
+        allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
+        not_found_detail="Bilddatei nicht gefunden.",
+        ext_detail_prefix="Dateiformat",
+    )
+
+
+def validate_safe_findbuch_path(path_input: Union[str, Path]) -> Path:
+    """Validiert einen Findbuch-Dateipfad (.csv, .tsv, .txt, .xml) gegen Path-Traversal."""
+    return _validate_safe_path(
+        path_input=path_input,
+        allowed_extensions=ALLOWED_FINDBUCH_EXTENSIONS,
+        not_found_detail=f"Findbuch-Datei '{path_input}' nicht gefunden.",
+        ext_detail_prefix="Findbuch-Dateiformat",
+    )

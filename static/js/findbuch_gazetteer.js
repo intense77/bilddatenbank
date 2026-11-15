@@ -293,7 +293,7 @@ export function renderModalGeoMap(lat, lon, label) {
 
   const latNum = parseFloat(lat);
   const lonNum = parseFloat(lon);
-  const osmUrl = `https://www.openstreetmap.org/?mlat=${latNum}&mlon=${lonNum}#map=16/${latNum}/${lonNum}`;
+  const coordsText = `${latNum.toFixed(6)}, ${lonNum.toFixed(6)}`;
 
   mapContainer.innerHTML = `
     <div class="w-full h-full relative bg-slate-950 flex flex-col items-center justify-center p-3 text-center border border-slate-800 rounded-lg group">
@@ -309,13 +309,29 @@ export function renderModalGeoMap(lat, lon, label) {
         ${latNum.toFixed(4)}° N, ${lonNum.toFixed(4)}° E
       </div>
       <div class="relative z-10 mt-2 flex items-center gap-2">
-        <a href="${osmUrl}" target="_blank" rel="noopener noreferrer"
-          class="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 text-[10px] font-semibold border border-slate-700 transition flex items-center gap-1 shadow">
-          <span>🌐</span> <span>In OpenStreetMap öffnen ↗</span>
-        </a>
+        <button type="button" data-copy-coords="${escapeHtml(coordsText)}"
+          class="copy-geo-coords-btn px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 text-[10px] font-semibold border border-slate-700 transition flex items-center gap-1 shadow cursor-pointer">
+          <span>📋</span> <span>Koordinaten kopieren (Offline)</span>
+        </button>
       </div>
     </div>
   `;
+
+  const copyBtn = mapContainer.querySelector('.copy-geo-coords-btn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', () => {
+      const value = copyBtn.getAttribute('data-copy-coords') || coordsText;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).then(() => {
+          window.showToast && window.showToast(`Koordinaten kopiert: ${value}`, 'success');
+        }).catch(() => {
+          window.showToast && window.showToast(`Koordinaten: ${value}`, 'info');
+        });
+      } else {
+        window.showToast && window.showToast(`Koordinaten: ${value}`, 'info');
+      }
+    });
+  }
 }
 
 export async function detectNearestChurchForModal() {

@@ -13,6 +13,9 @@ let cachedPreservationLevels = [];
 let cachedCarrierTypes = [];
 let currentModalDamages = [];
 let currentActivePreservationLevel = 'I';
+let isDamageDrawMode = false;
+let pendingDamageBox = null;
+let damageDrawListenersBound = false;
 
 // ==============================================================================
 // 1. KONSERVATORISCHE SCHADENS-KARTIERUNG (Kapitel 17)
@@ -71,6 +74,8 @@ function populateCarrierTypeSelect() {
 
 export async function populateModalConservation(filePath, metadata) {
   metadata = metadata || {};
+  resetPendingDamageBox();
+  toggleDamageDrawMode(false);
   const lvl = metadata.preservation_level || 'I';
   currentActivePreservationLevel = lvl;
 
@@ -207,6 +212,120 @@ export function renderDamageAnnotationsOverlay() {
   });
 }
 
+function updateDamageCoordsUI() {
+  const label = document.getElementById('modal-damage-coords-label');
+  const preview = document.getElementById('damage-draw-preview');
+  if (pendingDamageBox) {
+    if (label) {
+      label.textContent = `Bereich: ${pendingDamageBox.box_x.toFixed(0)}%, ${pendingDamageBox.box_y.toFixed(0)}% (${pendingDamageBox.box_w.toFixed(0)}%×${pendingDamageBox.box_h.toFixed(0)}%)`;
+      label.className = 'text-[10px] font-mono text-rose-300 truncate';
+    }
+    if (preview) {
+      preview.style.left = `${pendingDamageBox.box_x}%`;
+      preview.style.top = `${pendingDamageBox.box_y}%`;
+      preview.style.width = `${pendingDamageBox.box_w}%`;
+      preview.style.height = `${pendingDamageBox.box_h}%`;
+      preview.classList.remove('hidden');
+    }
+  } else {
+    if (label) {
+      label.textContent = isDamageDrawMode ? 'Rechteck im Bild aufziehen…' : 'Standard (10%, 10%)';
+      label.className = isDamageDrawMode ? 'text-[10px] font-mono text-amber-300 truncate' : 'text-[10px] font-mono text-slate-500 truncate';
+    }
+    if (preview) preview.classList.add('hidden');
+  }
+}
+
+function resetPendingDamageBox() {
+  pendingDamageBox = null;
+  updateDamageCoordsUI();
+}
+
+function bindDamageDrawListeners() {
+  if (damageDrawListenersBound) return;
+  const layer = document.getElementById('damage-draw-layer');
+  const preview = document.getElementById('damage-draw-preview');
+  if (!layer || !preview) return;
+  damageDrawListenersBound = true;
+
+  let startX = 0;
+  let startY = 0;
+  let drawing = false;
+
+  const toPct = (clientX, clientY) => {
+    const rect = layer.getBoundingClientRect();
+    const x = Math.max(0, Math.min(100, ((clientX - rect.left) / Math.max(1, rect.width)) * 100));
+    const y = Math.max(0, Math.min(100, ((clientY - rect.top) / Math.max(1, rect.height)) * 100));
+    return { x, y };
+  };
+
+  layer.addEventListener('mousedown', (e) => {
+    if (!isDamageDrawMode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = toPct(e.clientX, e.clientY);
+    startX = pt.x;
+    startY = pt.y;
+    drawing = true;
+    preview.style.left = `${startX}%`;
+    preview.style.top = `${startY}%`;
+    preview.style.width = '0%';
+    preview.style.height = '0%';
+    preview.classList.remove('hidden');
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!drawing) return;
+    const pt = toPct(e.clientX, e.clientY);
+    const left = Math.min(startX, pt.x);
+    const top = Math.min(startY, pt.y);
+    const width = Math.abs(pt.x - startX);
+    const height = Math.abs(pt.y - startY);
+    preview.style.left = `${left}%`;
+    preview.style.top = `${top}%`;
+    preview.style.width = `${width}%`;
+    preview.style.height = `${height}%`;
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (!drawing) return;
+    drawing = false;
+    const pt = toPct(e.clientX, e.clientY);
+    const box_x = Number(Math.min(startX, pt.x).toFixed(2));
+    const box_y = Number(Math.min(startY, pt.y).toFixed(2));
+    const box_w = Number(Math.abs(pt.x - startX).toFixed(2));
+    const box_h = Number(Math.abs(pt.y - startY).toFixed(2));
+    if (box_w >= 2 && box_h >= 2) {
+      pendingDamageBox = { box_x, box_y, box_w, box_h };
+      toggleDamageDrawMode(false);
+    } else {
+      pendingDamageBox = null;
+      preview.classList.add('hidden');
+    }
+    updateDamageCoordsUI();
+  });
+}
+
+export function toggleDamageDrawMode(forceState = null) {
+  bindDamageDrawListeners();
+  isDamageDrawMode = forceState !== null ? Boolean(forceState) : !isDamageDrawMode;
+  const layer = document.getElementById('damage-draw-layer');
+  const btn = document.getElementById('modal-damage-draw-btn');
+  if (layer) {
+    if (isDamageDrawMode) {
+      layer.classList.remove('hidden');
+    } else {
+      layer.classList.add('hidden');
+    }
+  }
+  if (btn) {
+    btn.className = isDamageDrawMode
+      ? 'auth-require-curator px-2 py-1 rounded bg-rose-600 text-white text-[11px] font-semibold border border-rose-400 transition flex items-center gap-1 cursor-pointer'
+      : 'auth-require-curator px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 text-[11px] border border-slate-700 transition flex items-center gap-1 cursor-pointer';
+  }
+  updateDamageCoordsUI();
+}
+
 export async function addModalDamage() {
   const filePath = window.currentModalImageDetails?.filePath;
   if (!filePath) {
@@ -227,6 +346,8 @@ export async function addModalDamage() {
   const severity = severitySelect?.value || 'moderate';
   const description = descInput?.value?.trim() || null;
 
+  const box = pendingDamageBox || { box_x: 10.0, box_y: 10.0, box_w: 25.0, box_h: 25.0 };
+
   try {
     const res = await fetch('/api/archive/conservation/damages', {
       method: 'POST',
@@ -235,10 +356,10 @@ export async function addModalDamage() {
         file_path: filePath,
         damage_type: damageType,
         severity,
-        box_x: 10.0,
-        box_y: 10.0,
-        box_w: 25.0,
-        box_h: 25.0,
+        box_x: box.box_x,
+        box_y: box.box_y,
+        box_w: box.box_w,
+        box_h: box.box_h,
         description,
         auto_update_level: true,
       }),
@@ -250,17 +371,20 @@ export async function addModalDamage() {
     }
 
     showToast('Schadensannotation erfolgreich hinzugefügt!', 'success');
+    resetPendingDamageBox();
+    toggleDamageDrawMode(false);
     if (descInput) descInput.value = '';
     if (typeSelect) typeSelect.value = '';
 
     await reloadModalDamages(filePath);
 
     // Erhaltungsstufe neu laden
-    const metaRes = await fetch(`/search/metadata?file_path=${encodeURIComponent(filePath)}`);
+    const metaRes = await fetch(`/images/details?path=${encodeURIComponent(filePath)}`);
     if (metaRes.ok) {
       const metaData = await metaRes.json();
-      if (metaData.preservation_level) {
-        selectPreservationLevelUI(metaData.preservation_level);
+      const preservationLevel = metaData.metadata?.preservation_level || metaData.preservation_level;
+      if (preservationLevel) {
+        selectPreservationLevelUI(preservationLevel);
       }
     }
   } catch (err) {
@@ -493,7 +617,7 @@ function renderLifelineTimeline(data) {
           <div class="flex items-center gap-3">
             <div class="w-16 h-16 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center relative cursor-pointer"
                  onclick="openImageModal('${escapeHtml(item.file_path || '')}', '${escapeHtml(item.file_name || '')}')">
-              <img src="/thumbnail?file_path=${encodeURIComponent(item.file_path || '')}" class="w-full h-full object-cover group-hover:scale-105 transition" alt="Porträt" loading="lazy">
+              <img src="/images/serve?path=${encodeURIComponent(item.file_path || '')}&max_dim=200" class="w-full h-full object-cover group-hover:scale-105 transition" alt="Porträt" loading="lazy">
             </div>
             <div>
               <div class="flex items-center gap-2">

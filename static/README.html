@@ -227,7 +227,7 @@
 <li><strong>WORM-Richtlinie (<code>ARCHIVE_READ_ONLY_MASTERS = True</code>):</strong> Physische Masterscans sind gegen Überschreiben gesperrt; Drehungen und Bildoptimierungen erfolgen rein virtuell ohne Bitstream-Modifikation.</li>
 <li><strong>DecompressionBomb-Schutz:</strong> Begrenzung auf maximal 400 Megapixel (<code>MAX_IMAGE_PIXELS = 400_000_000</code>) schützt den Server vor Denial-of-Service-Angriffen.</li>
 <li><strong>KDG § 29 / DSGVO Schutzfristen &amp; Revisionssicheres De-Accessioning:</strong></li>
-<li><strong>Personen- &amp; Bild-Sperrvermerke:</strong> Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (<code>POST /faces/clusters/{id}/protection</code>) und Dokumentenebene (<code>POST /images/protection</code>). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) automatisch ausgefiltert; biometrische Porträts und IIIF-Zugriffe liefern HTTP 403 Forbidden.</li>
+<li><strong>Personen- &amp; Bild-Sperrvermerke:</strong> Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (<code>POST /faces/clusters/{id}/protection</code>) und Dokumentenebene (<code>POST /images/protection</code>). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt sowie Exporten ausgefiltert; direkte Zugriffe auf gesperrte Scans, biometrische Porträts, IIIF-Endpunkte und PREMIS liefern HTTP 403 Forbidden (Archivar/Admin behalten Lese- und Kuratierungszugriff).</li>
 <li><strong>Biometrisches Löschbegehren (§ 23 KDG / Art. 21 DSGVO):</strong> Endpunkt <code>POST /faces/clusters/{id}/purge-biometrics</code> entfernt alle Gesichtsvektoren aus Qdrant unter Erhalt des Originalarchivguts und protokolliert das Begehren.</li>
 <li><strong>Revisionssicheres De-Accessioning-Protokoll:</strong> Sichert vor jeder physischen Löschung unveränderlich die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.</li>
 <li><strong>Behördlicher Audit-Export (<code>GET /system/audit-log/export</code>):</strong> Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.</li>
@@ -271,8 +271,8 @@
 <li>Automatische Erkennung und Isolierung fehlerhafter, beschädigter oder nicht lesbarer Scans (Header-Korruption, Dateigröße 0, unbekannte Bildträger).</li>
 <li>Anzeige im Import-Tab (<code>#ingest-errors-card</code>) mit Fehlerkategorisierung, 1-Klick-Quarantäne-Verschiebung und Re-Scan nach Bereinigung.</li>
 <li><strong>Automatisierte Online-Backups (SQLite &amp; Vektordatenbank):</strong></li>
-<li>Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares <code>VACUUM INTO</code> für SQLite und automatische Aufrufe der Qdrant-Snapshot-API (<code>/collections/{name}/snapshots</code>).</li>
-<li>Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups) mit UI-Dashboard im Import-Tab (<code>#system-backups-card</code>).</li>
+<li>Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares <code>VACUUM INTO</code> für SQLite sowie Erstellung <strong>und lokaler HTTP-Download</strong> der Qdrant-Collection-Snapshots (<code>.snapshot</code> mit SHA-256 in <code>data/backups/qdrant/</code>).</li>
+<li>Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups für SQLite und Qdrant-Snapshots), optionaler Hintergrund-Scheduler (<code>BACKUP_AUTO_ENABLED</code>, <code>BACKUP_AUTO_INTERVAL_HOURS</code>) und UI-Dashboard im Import-Tab (<code>#system-backups-card</code>).</li>
 <li><strong>Findbuch-CSV/Excel-Synchronisation:</strong></li>
 <li>Nahtlose Übernahme bestehender Erschließungslisten aus Altsystemen (ACTApro, Faust, Augias, Excel).</li>
 <li>Interaktive Vorschau (<code>/api/archive/findbuch/preview</code>) mit automatischer Spaltenerkennung (Signatur, Titel, Datierung, etc.) und In-situ-Verknüpfung der Metadaten mit Archivbildern.</li>
@@ -281,7 +281,7 @@
 <li>Automatische Orts- und Pfarreizuordnung mit interaktivem Filterbaum im Suchfrontend.</li>
 <li><strong>Konservatorische Zustandsdokumentation &amp; ICOM-Schadenskartierung:</strong></li>
 <li>Erfassung historischer Schadensmuster (<em>Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Vergilbung, Verschmutzung</em>).</li>
-<li>Visuelle Bounding-Box-Schadenskartierung direkt im Bildmodal mit farbigen Konturen.</li>
+<li>Interaktive Bounding-Box-Schadenskartierung direkt auf dem Bild im Detailmodal (<code>#modal-damage-draw-btn</code>) mit farbigen Konturen.</li>
 <li>DIN EN 16095 / ICOM-CC Erhaltungsstufen I (Stabil) bis IV (Akut gefährdet / Quarantäne) und standardkonformer Export in PREMIS 3.0 (<code>&lt;premis:preservationLevel&gt;</code>).</li>
 <li><strong>Biografisches Lebenszeit-Tracking &amp; Altersinvariante Porträt-Vorschläge:</strong></li>
 <li>Chronologischer Lebenszeitstrahl für historische Persönlichkeiten mit automatischer Lebensalters-Berechnung (<code>image_year - birth_year</code>) und klerikalen Lebensphasen (<em>Alumnus/Priesterseminar, Priesterjahre, Bischofsamt, Altersphase</em>).</li>
@@ -292,7 +292,8 @@
 <li>Bereitstellung des Einrichtungsassistenten <code>scripts/mount_archive_cifs.sh</code> und der Administrationsanleitung <code>docs/cifs_nas_einbindung.md</code> zur Vermeidung von FUSE-D-State-Hängern bei Netzlaufwerken.</li>
 <li>Leitfaden <code>docs/performance_tuning.md</code> für optimale Batch-Größen auf Standard-Büro-PCs ohne GPU.</li>
 <li><strong>Sicherheit:</strong></li>
-<li>Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (<code>app/core/security.py</code>) bei allen Bild- und Metadaten-Endpunkten.</li>
+<li>Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (<code>app/core/security.py</code>: <code>validate_safe_image_path</code> und <code>validate_safe_findbuch_path</code>) bei allen Bild-, Metadaten- und Findbuch-Endpunkten.</li>
+<li>Produktionssicheres Login-Modal (<code>AUTH_DEMO_MODE = False</code> ohne eingebettete Klartext-Passwörter im Frontend) sowie deterministische SQLite-Verbindungsschließung (<code>_ClosingConnection</code>) und sauberes Schließen von Subprozess-Loghandles.</li>
 <li>Beschränkte CORS-Origins über Konfiguration (<code>CORS_ORIGINS</code>).</li>
 </ul>
 <hr />

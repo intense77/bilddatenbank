@@ -67,6 +67,7 @@ def login(credentials: LoginRequest, response: Response):
         is_active=bool(user_dict.get("is_active", 1)),
         created_at=user_dict.get("created_at"),
         last_login=datetime.now().isoformat(),
+        demo_mode=settings.AUTH_DEMO_MODE,
     )
 
     return LoginResponse(

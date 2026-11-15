@@ -33,7 +33,7 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * **WORM-Richtlinie (`ARCHIVE_READ_ONLY_MASTERS = True`):** Physische Masterscans sind gegen Überschreiben gesperrt; Drehungen und Bildoptimierungen erfolgen rein virtuell ohne Bitstream-Modifikation.
   * **DecompressionBomb-Schutz:** Begrenzung auf maximal 400 Megapixel (`MAX_IMAGE_PIXELS = 400_000_000`) schützt den Server vor Denial-of-Service-Angriffen.
 * **KDG § 29 / DSGVO Schutzfristen & Revisionssicheres De-Accessioning:**
-  * **Personen- & Bild-Sperrvermerke:** Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) automatisch ausgefiltert; biometrische Porträts und IIIF-Zugriffe liefern HTTP 403 Forbidden.
+  * **Personen- & Bild-Sperrvermerke:** Granulare Festlegung von Schutzfristen (z. B. 10 Jahre nach Tod) auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`). Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt sowie Exporten ausgefiltert; direkte Zugriffe auf gesperrte Scans, biometrische Porträts, IIIF-Endpunkte und PREMIS liefern HTTP 403 Forbidden (Archivar/Admin behalten Lese- und Kuratierungszugriff).
   * **Biometrisches Löschbegehren (§ 23 KDG / Art. 21 DSGVO):** Endpunkt `POST /faces/clusters/{id}/purge-biometrics` entfernt alle Gesichtsvektoren aus Qdrant unter Erhalt des Originalarchivguts und protokolliert das Begehren.
   * **Revisionssicheres De-Accessioning-Protokoll:** Sichert vor jeder physischen Löschung unveränderlich die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.
   * **Behördlicher Audit-Export (`GET /system/audit-log/export`):** Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.
@@ -77,8 +77,8 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * Automatische Erkennung und Isolierung fehlerhafter, beschädigter oder nicht lesbarer Scans (Header-Korruption, Dateigröße 0, unbekannte Bildträger).
   * Anzeige im Import-Tab (`#ingest-errors-card`) mit Fehlerkategorisierung, 1-Klick-Quarantäne-Verschiebung und Re-Scan nach Bereinigung.
 * **Automatisierte Online-Backups (SQLite & Vektordatenbank):**
-  * Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares `VACUUM INTO` für SQLite und automatische Aufrufe der Qdrant-Snapshot-API (`/collections/{name}/snapshots`).
-  * Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups) mit UI-Dashboard im Import-Tab (`#system-backups-card`).
+  * Unterbrechungsfreie Online-Sicherungen im laufenden Betrieb: Atomares `VACUUM INTO` für SQLite sowie Erstellung **und lokaler HTTP-Download** der Qdrant-Collection-Snapshots (`.snapshot` mit SHA-256 in `data/backups/qdrant/`).
+  * Automatisierte Rotationsrichtlinie (7 Tages-Backups, 4 Wochen-Backups für SQLite und Qdrant-Snapshots), optionaler Hintergrund-Scheduler (`BACKUP_AUTO_ENABLED`, `BACKUP_AUTO_INTERVAL_HOURS`) und UI-Dashboard im Import-Tab (`#system-backups-card`).
 * **Findbuch-CSV/Excel-Synchronisation:**
   * Nahtlose Übernahme bestehender Erschließungslisten aus Altsystemen (ACTApro, Faust, Augias, Excel).
   * Interaktive Vorschau (`/api/archive/findbuch/preview`) mit automatischer Spaltenerkennung (Signatur, Titel, Datierung, etc.) und In-situ-Verknüpfung der Metadaten mit Archivbildern.
@@ -87,7 +87,7 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * Automatische Orts- und Pfarreizuordnung mit interaktivem Filterbaum im Suchfrontend.
 * **Konservatorische Zustandsdokumentation & ICOM-Schadenskartierung:**
   * Erfassung historischer Schadensmuster (*Silberspiegelung, Essigsäure-Syndrom / Azetatzerfall, Glasbruch, Stockflecken, Risse/Knicke, Vergilbung, Verschmutzung*).
-  * Visuelle Bounding-Box-Schadenskartierung direkt im Bildmodal mit farbigen Konturen.
+  * Interaktive Bounding-Box-Schadenskartierung direkt auf dem Bild im Detailmodal (`#modal-damage-draw-btn`) mit farbigen Konturen.
   * DIN EN 16095 / ICOM-CC Erhaltungsstufen I (Stabil) bis IV (Akut gefährdet / Quarantäne) und standardkonformer Export in PREMIS 3.0 (`<premis:preservationLevel>`).
 * **Biografisches Lebenszeit-Tracking & Altersinvariante Porträt-Vorschläge:**
   * Chronologischer Lebenszeitstrahl für historische Persönlichkeiten mit automatischer Lebensalters-Berechnung (`image_year - birth_year`) und klerikalen Lebensphasen (*Alumnus/Priesterseminar, Priesterjahre, Bischofsamt, Altersphase*).
@@ -98,7 +98,8 @@ Ein datensparsames, ressourcenschonendes und vollständig lokales Suchsystem fü
   * Bereitstellung des Einrichtungsassistenten `scripts/mount_archive_cifs.sh` und der Administrationsanleitung `docs/cifs_nas_einbindung.md` zur Vermeidung von FUSE-D-State-Hängern bei Netzlaufwerken.
   * Leitfaden `docs/performance_tuning.md` für optimale Batch-Größen auf Standard-Büro-PCs ohne GPU.
 * **Sicherheit:**
-  * Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (`app/core/security.py`) bei allen Bild- und Metadaten-Endpunkten.
+  * Strikte Pfad-Validierung gegen Path-Traversal-Angriffe (`app/core/security.py`: `validate_safe_image_path` und `validate_safe_findbuch_path`) bei allen Bild-, Metadaten- und Findbuch-Endpunkten.
+  * Produktionssicheres Login-Modal (`AUTH_DEMO_MODE = False` ohne eingebettete Klartext-Passwörter im Frontend) sowie deterministische SQLite-Verbindungsschließung (`_ClosingConnection`) und sauberes Schließen von Subprozess-Loghandles.
   * Beschränkte CORS-Origins über Konfiguration (`CORS_ORIGINS`).
 
 ---

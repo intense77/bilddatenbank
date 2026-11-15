@@ -47,6 +47,7 @@ def create_test_text_image(path: Path, text: str = "ARCHIV 1924"):
     return path
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_ocr_service_availability_and_languages():
     """Prüft, dass Tesseract 5 auf dem Host verfügbar ist und Sprachen auflistet."""
     assert ocr_service.is_available() is True
@@ -68,6 +69,7 @@ def test_ocr_image_preprocessing(temp_ocr_dir):
         assert max(processed.size) >= 1200
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_ocr_text_extraction(temp_ocr_dir):
     """Führt OCR auf einem erzeugten Testbild aus."""
     img_path = Path(temp_ocr_dir) / "test_extract.jpg"
@@ -128,6 +130,7 @@ def test_recto_verso_ocr_relationship(temp_ocr_dir):
     assert info_v["companion_ocr_text"] == "Vorderseite Schild"
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_ocr_api_endpoints_permissions_and_workflow(temp_ocr_dir, auth_headers):
     """Testet die OCR REST-API Endpunkte inkl. RBAC Berechtigungen."""
     img_path = Path(temp_ocr_dir) / "api_test.jpg"
@@ -196,6 +199,7 @@ def test_sauvola_adaptive_binarization():
     assert binary[50, 50] == 0
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_htr_profile_handwriting_recognition():
     """
     Testet die HTR-Erkennung mit Sauvola-Binarisierung auf dem historischen Testbeleg.
@@ -214,6 +218,7 @@ def test_htr_profile_handwriting_recognition():
     assert res.get("profile_used") == "handwritten"
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_available_profiles_and_api_selection(auth_headers):
     """Testet die Profilauswahl in der REST-API (Auto, Handwritten, Fraktur, Printed)."""
     profiles = ocr_service.get_available_profiles()
@@ -264,6 +269,7 @@ def test_historical_ligature_and_long_s_correction():
     assert "Messe" in cleaned_latin
 
 
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
 def test_latin_profile_and_user_words(auth_headers):
     """
     Prüft das Latein/Liturgica-Profil sowie das Vorhandensein der Tesseract-5-Wörterbücher

@@ -17,6 +17,26 @@ logger = logging.getLogger("archive_app.metadata_db")
 DEFAULT_DB_PATH = Path("data/archive_metadata.db")
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """SQLite-Verbindung, die beim Verlassen des äußersten with-Blocks deterministisch geschlossen wird."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._ctx_depth = 0
+
+    def __enter__(self):
+        self._ctx_depth += 1
+        return super().__enter__()
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self._ctx_depth = max(0, self._ctx_depth - 1)
+            if self._ctx_depth == 0:
+                self.close()
+
+
 class MetadataDatabase:
     def __init__(self, db_path: Union[Path, str] = DEFAULT_DB_PATH):
         self.db_path = Path(db_path)
@@ -24,7 +44,7 @@ class MetadataDatabase:
 
     def _get_connection(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         # WAL-Modus und Performance-PRAGMAs für maximale Lese-/Schreib-Entkopplung
         conn.execute("PRAGMA journal_mode = WAL;")

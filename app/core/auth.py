@@ -44,6 +44,7 @@ class User(BaseModel):
     is_active: bool = True
     created_at: Optional[str] = None
     last_login: Optional[str] = None
+    demo_mode: bool = False
 
     def has_role(self, required_role: Role) -> bool:
         """Prüft, ob der Benutzer mindestens die erforderliche Berechtigungsstufe besitzt."""
@@ -180,10 +181,12 @@ def get_current_user(request: Request) -> User:
             role=Role.ADMIN,
             display_name="Lokaler Administrator",
             is_active=True,
+            demo_mode=settings.AUTH_DEMO_MODE,
         )
 
     user = get_current_user_optional(request)
     if user:
+        user.demo_mode = settings.AUTH_DEMO_MODE
         return user
 
     if settings.AUTH_LESESAAL_ANONYMOUS:
@@ -194,6 +197,7 @@ def get_current_user(request: Request) -> User:
             role=Role.VIEWER,
             display_name="Lesesaal-Gast (Öffentlich)",
             is_active=True,
+            demo_mode=settings.AUTH_DEMO_MODE,
         )
 
     raise HTTPException(
@@ -234,3 +238,46 @@ def is_viewer_only(user: Optional[User]) -> bool:
     if not isinstance(user, User):
         return False
     return user.role == Role.VIEWER
+
+
+def is_item_blocked_for_user(file_path: Optional[str], user: Optional[User]) -> bool:
+    """Prüft, ob ein Bilddokument für den aktuellen Nutzer aufgrund KDG § 29 gesperrt ist."""
+    if not file_path or not is_viewer_only(user):
+        return False
+    from app.services.metadata_db import metadata_db
+    from app.core.security import resolve_archive_path
+
+    raw_str = str(file_path)
+    if metadata_db.is_item_blocked(raw_str):
+        return True
+    try:
+        resolved_str = str(resolve_archive_path(raw_str))
+        if resolved_str != raw_str and metadata_db.is_item_blocked(resolved_str):
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def is_cluster_blocked_for_user(cluster_id: Optional[str], user: Optional[User]) -> bool:
+    """Prüft, ob ein Personen-Cluster für den aktuellen Nutzer nach KDG § 29 gesperrt ist."""
+    if not cluster_id or not is_viewer_only(user):
+        return False
+    from app.services.metadata_db import metadata_db
+
+    cid_str = str(cluster_id).strip()
+    if metadata_db.is_cluster_blocked(cid_str):
+        return True
+    if cid_str.isdigit() and metadata_db.is_cluster_blocked(f"cluster_{cid_str}"):
+        return True
+    return False
+
+
+def ensure_item_accessible(
+    file_path: Optional[str],
+    user: Optional[User],
+    detail: str = "Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
+) -> None:
+    """Wirft HTTP 403, wenn ein Bilddokument für einen Lesesaal-Nutzer gesperrt ist."""
+    if is_item_blocked_for_user(file_path, user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)

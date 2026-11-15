@@ -275,7 +275,8 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
    * Betroffene Personen können der biometrischen Erfassung widersprechen. Über den Endpunkt <code>POST /api/faces/clusters/{cluster_id}/purge-biometrics</code> werden sämtliche Gesichtsvektoren dieser Person aus Qdrant gelöscht (<code>face_count = 0</code>), während das historische Digitalisat zur Erfüllung des kirchlichen Dokumentationsauftrags erhalten bleibt.</li>
 <li><strong>Schutzfristen &amp; Sperrvermerke für lebende Personen (§ 29 KDG):</strong><br />
    * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (<code>POST /faces/clusters/{id}/protection</code>) und Dokumentenebene (<code>POST /images/protection</code>) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt).<br />
-   * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) automatisch ausgefiltert; biometrische Vorschaubilder und IIIF-Zugriffe werden strikt mit HTTP 403 Forbidden blockiert.</li>
+   * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (<code>viewer</code>) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt und Exporten ausgefiltert; direkte Zugriffe auf Scans, biometrische Vorschaubilder, IIIF-Endpunkte und PREMIS-Exporte werden strikt mit HTTP 403 Forbidden blockiert.<br />
+   * Das Web-Frontend arbeitet vollständig offline (inklusive lokaler Koordinaten-Kopie statt externer Karten-Links) und verbirgt Demo-Schnell-Logins im Produktivbetrieb (<code>AUTH_DEMO_MODE=false</code>).</li>
 </ol>
 <hr />
 <h2 id="5-technische-und-organisatorische-manahmen-tom-27-kdg-art-32-dsgvo">5. Technische und organisatorische Maßnahmen (TOM, § 27 KDG / Art. 32 DSGVO)</h2>

@@ -41,7 +41,7 @@ def test_label_face_with_existing_cluster():
     assert res["cluster_id"] == "cluster_42"
     assert res["label"] == "Bischof Ulrich"
     assert res["updated_faces"] == 3
-    service.label_cluster.assert_called_once_with(cluster_id="cluster_42", label="Bischof Ulrich")
+    service.label_cluster.assert_called_once_with(cluster_id="cluster_42", label="Bischof Ulrich", labeled_by="curator")
 
 
 def test_label_single_face_endpoint():
@@ -59,4 +59,4 @@ def test_label_single_face_endpoint():
 
     assert res["status"] == "success"
     assert res["label"] == "Kardinal Döpfner"
-    mock_clustering.label_face.assert_called_once_with(face_id="face-999", label="Kardinal Döpfner")
+    mock_clustering.label_face.assert_called_once_with(face_id="face-999", label="Kardinal Döpfner", labeled_by="curator")

@@ -2,12 +2,17 @@
 REST-API Endpunkte für persistente Kuratoren-Mappen und Publikations-Pakete (Druckerei-ZIP).
 """
 
+import logging
 from typing import Any, Dict, List, Optional, Union
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.core.auth import User, get_current_user, require_curator, require_viewer
+from app.core.auth import User, get_current_user, is_viewer_only, require_curator, require_viewer
+from app.core.security import resolve_archive_path
 from app.services.collection_service import collection_service
+from app.services.metadata_db import metadata_db
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/collections", tags=["Kuratoren-Mappen & Publikation"])
 
@@ -205,6 +210,18 @@ def export_publication_zip(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Kuratoren-Mappe mit ID '{collection_id}' existiert nicht.",
             )
+
+        if is_viewer_only(user):
+            for it in coll.get("items", []):
+                fp = it.get("file_path")
+                if fp and (
+                    metadata_db.is_item_blocked(fp)
+                    or metadata_db.is_item_blocked(str(resolve_archive_path(fp)))
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Export verweigert: Die Mappe enthält Dokumente mit aktiver Schutzfrist (KDG § 29).",
+                    )
 
         zip_bytes = collection_service.generate_publication_zip(
             collection_id=collection_id,

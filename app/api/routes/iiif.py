@@ -2,9 +2,11 @@
 IIIF Image API 3.0 Endpunkte für hochauflösende Betrachtung mit OpenSeadragon / Mirador.
 """
 
-from fastapi import APIRouter, Request, Response, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from app.core.auth import User, get_current_user, is_viewer_only
 from app.services.iiif_service import iiif_service
 from app.services.metadata_db import metadata_db
 
@@ -12,12 +14,16 @@ router = APIRouter(prefix="/iiif", tags=["IIIF Image API 3.0"])
 
 
 @router.get("/{identifier}/info.json")
-async def get_iiif_info(identifier: str, request: Request):
+async def get_iiif_info(
+    identifier: str,
+    request: Request,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Liefert die IIIF Image API 3.0 info.json Spezifikation für ein Archivbild.
     """
     file_path = iiif_service.decode_identifier(identifier)
-    if metadata_db.is_item_blocked(file_path):
+    if is_viewer_only(current_user) and metadata_db.is_item_blocked(file_path):
         raise HTTPException(
             status_code=403,
             detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
@@ -45,14 +51,18 @@ async def get_iiif_info(identifier: str, request: Request):
 
 @router.get("/{identifier}/manifest.json")
 @router.get("/{identifier}/manifest")
-async def get_iiif_manifest(identifier: str, request: Request):
+async def get_iiif_manifest(
+    identifier: str,
+    request: Request,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Liefert das IIIF Presentation API 3.0 Manifest für ein Archivbild.
     Bündelt Vorder- und Rückseiten (Recto/Verso) automatisch in zwei Canvases
     für Mirador, Universal Viewer und OpenSeadragon.
     """
     file_path = iiif_service.decode_identifier(identifier)
-    if metadata_db.is_item_blocked(file_path):
+    if is_viewer_only(current_user) and metadata_db.is_item_blocked(file_path):
         raise HTTPException(
             status_code=403,
             detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
@@ -90,6 +100,7 @@ async def get_iiif_tile(
     size: str,
     rotation: str,
     quality_and_format: str,
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Liefert eine berechnete Bildkachel gemäß IIIF Image API 3.0:
@@ -97,7 +108,7 @@ async def get_iiif_tile(
     Beispiel: /api/iiif/XYZ/0,0,512,512/512,/0/default.webp
     """
     file_path = iiif_service.decode_identifier(identifier)
-    if metadata_db.is_item_blocked(file_path):
+    if is_viewer_only(current_user) and metadata_db.is_item_blocked(file_path):
         raise HTTPException(
             status_code=403,
             detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",

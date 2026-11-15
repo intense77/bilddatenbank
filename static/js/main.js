@@ -29,6 +29,7 @@ import {
   checkAndDisplayThesaurusBanner
 } from './thesaurus.js';
 import {
+  lightboxItems,
   loadLightboxState,
   saveLightboxState,
   updateLightboxBadge,
@@ -128,6 +129,7 @@ import {
   populateModalConservation,
   selectPreservationLevelUI,
   reloadModalDamages,
+  toggleDamageDrawMode,
   addModalDamage,
   deleteCurrentModalDamage,
   saveModalPreservationStatus,
@@ -179,6 +181,10 @@ window.applyThesaurusTermToSearch = applyThesaurusTermToSearch;
 window.checkAndDisplayThesaurusBanner = checkAndDisplayThesaurusBanner;
 
 // Digitaler Leuchttisch & Export
+Object.defineProperty(window, 'lightboxItems', {
+  get: () => lightboxItems,
+  configurable: true,
+});
 window.loadLightboxState = loadLightboxState;
 window.saveLightboxState = saveLightboxState;
 window.updateLightboxBadge = updateLightboxBadge;
@@ -265,6 +271,7 @@ window.initConservationTypes = initConservationTypes;
 window.populateModalConservation = populateModalConservation;
 window.selectPreservationLevelUI = selectPreservationLevelUI;
 window.reloadModalDamages = reloadModalDamages;
+window.toggleDamageDrawMode = toggleDamageDrawMode;
 window.addModalDamage = addModalDamage;
 window.deleteCurrentModalDamage = deleteCurrentModalDamage;
 window.saveModalPreservationStatus = saveModalPreservationStatus;
@@ -275,11 +282,12 @@ window.mergeClusterFromSuggestion = mergeClusterFromSuggestion;
 
 window.openActiveClusterLifeline = function() {
   const cluster = window.activeCluster;
-  if (!cluster || !cluster.id) {
+  const clusterId = cluster && (cluster.cluster_id || cluster.id);
+  if (!clusterId) {
     window.showToast && window.showToast('Kein aktives Personen-Cluster ausgewählt.', 'warning');
     return;
   }
-  openPersonLifelineModal(cluster.id, cluster.name || cluster.label || 'Personen-Cluster');
+  openPersonLifelineModal(clusterId, cluster.label || cluster.name || 'Personen-Cluster');
 };
 
 // Initialisierung bei Start

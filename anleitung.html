@@ -451,7 +451,7 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
    * Unterhalb des Import-Bereichs dokumentiert das Fehlerjournal beschädigte, korrupte oder nicht lesbare Scans mit Zeitstempel und genauer Fehlerursache.<br />
    * Archivare können betroffene Dateien per 1-Klick in den geschützten Ordner <code>data/quarantine/</code> verschieben oder nach Behebung erneut scannen.<br />
 4. <strong>Automatisierte Online-Backups &amp; Snapshots:</strong><br />
-   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (<code>VACUUM INTO</code>) sowie von Qdrant-Vektor-Snapshots direkt über das Webinterface.<br />
+   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (<code>VACUUM INTO</code>) sowie das Erstellen und lokale Herunterladen von Qdrant-Vektor-Snapshots (<code>.snapshot</code>) direkt über das Webinterface (optional auch periodisch per <code>BACKUP_AUTO_ENABLED=true</code>).<br />
    * Eine übersichtliche Snapshot-Tabelle listet alle Datensicherungen mit Zeitstempel und Dateigröße auf.<br />
 5. <strong>Findbuch-CSV/Excel-Synchronisation:</strong><br />
    * Laden Sie bestehende Erschließungstabellen (CSV) hoch, um Altdaten aus ACTApro, Faust oder Excel abzugleichen.<br />
@@ -493,7 +493,7 @@ Bei Archiven mit mehr als 5.000 Gesichtern wird das automatische Clustering nach
   * Über die Tasten <code>↺ 90° links</code> / <code>↻ 90° rechts</code> (bzw. Taste <code>R</code>) rotierte Bilder werden non-destruktiv in der SQLite-Datenbank (<code>rotation_cw</code>) hinterlegt. Kacheln und Thumbnails werden im Cache bedarfsgerecht orientiert, während das Bildoriginal bitgenau erhalten bleibt.<br />
 * <strong>Schutzfristen, Sperrvermerke &amp; Embargo (KDG § 29 / KAO):</strong><br />
   * Bilder und Gesichts-Cluster können mit Sperrvermerken und Embargodaten versehen werden (<code>POST /images/protection</code> bzw. <code>POST /faces/clusters/{id}/protection</code>).<br />
-  * Für Lesesaal-Gäste (<code>viewer</code>) und über die öffentliche IIIF-API werden gesperrte oder noch unter Schutzfrist stehende Bestände mit <strong>HTTP 403 Forbidden</strong> blockiert.<br />
+  * Für Lesesaal-Gäste (<code>viewer</code>) werden gesperrte oder noch unter Schutzfrist stehende Bestände in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt sowie Exporten ausgefiltert; direkte Zugriffe über Bildabruf, IIIF oder PREMIS werden mit <strong>HTTP 403 Forbidden</strong> blockiert. Archivare und Administratoren behalten Lese- und Kuratierungszugriff.<br />
 * <strong>Biometrie-Löschung (Purge nach KDG § 23):</strong><br />
   * Über <code>POST /faces/clusters/{id}/purge-biometrics</code> können alle biometrischen Vektoren und Bounding-Boxes einer Person unwiderruflich gelöscht werden, während die historischen Bildmaster als denkmalpflegerisches Kulturgut erhalten bleiben.<br />
 * <strong>Revisionssicheres De-Accessioning &amp; Audit-Export:</strong><br />

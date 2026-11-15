@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.api.deps import get_qdrant_service, clear_face_service_cache
 from app.core.config import settings
-from app.core.auth import User, require_admin
+from app.core.auth import User, require_admin, require_curator
 from app.services.qdrant_service import QdrantService
 
 logger = logging.getLogger(__name__)

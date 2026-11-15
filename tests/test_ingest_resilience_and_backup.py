@@ -144,7 +144,7 @@ class TestIngestResilienceAndBackup(unittest.TestCase):
         old_file.write_text("old_backup")
 
         # 2. Zwei Backups in derselben Kalenderwoche vor 14 Tagen (nur 1 darf bleiben)
-        w2_dt1 = now - timedelta(days=14)
+        w2_dt1 = now.replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=14)
         w2_file1 = self.backup_service.sqlite_dir / f"metadata_backup_{w2_dt1.strftime('%Y%m%d_%H%M%S')}.db"
         w2_file1.write_text("w2_backup_1")
 
@@ -181,6 +181,70 @@ class TestIngestResilienceAndBackup(unittest.TestCase):
         self.assertEqual(stats["total_backups"], 2)
         self.assertEqual(stats["total_size_bytes"], 6144)
         self.assertIn("KB", stats["total_size_human"])
+
+    def test_sqlite_connection_closes_on_context_exit(self):
+        """Prüft, dass _get_connection() die SQLite-Verbindung beim Verlassen des with-Blocks schließt."""
+        with self.db._get_connection() as conn:
+            row = conn.execute("SELECT 1").fetchone()
+            self.assertEqual(row[0], 1)
+
+        with self.assertRaises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+    def test_qdrant_snapshot_download_rotation_and_scheduler(self):
+        """Prüft Qdrant-Snapshot-Download (gemockt), Snapshot-Rotation und Backup-Scheduler."""
+        import io
+        from types import SimpleNamespace
+
+        fake_snap_bytes = b"QDRANT_FAKE_SNAPSHOT_ARCHIVE"
+        fake_resp = io.BytesIO(fake_snap_bytes)
+
+        class _FakeHTTPResp:
+            def __init__(self, bio):
+                self._bio = bio
+            def read(self, n=-1):
+                return self._bio.read(n)
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        fake_qdrant = SimpleNamespace(
+            check_health=lambda: True,
+            client=SimpleNamespace(
+                create_snapshot=lambda collection_name: SimpleNamespace(
+                    name=f"{collection_name}-20261115.snapshot",
+                    size=len(fake_snap_bytes),
+                    creation_time="2026-11-15T12:00:00Z",
+                )
+            ),
+        )
+
+        with patch("app.services.metadata_db.metadata_db", self.db), \
+             patch("app.services.qdrant_service.QdrantService", return_value=fake_qdrant), \
+             patch("urllib.request.urlopen", side_effect=[_FakeHTTPResp(io.BytesIO(fake_snap_bytes)), _FakeHTTPResp(io.BytesIO(fake_snap_bytes))]):
+            result = self.backup_service.create_backup(operator="test_qdrant")
+
+        self.assertTrue(result["success"])
+        self.assertTrue(result["qdrant"]["success"])
+        for col_info in result["qdrant"]["collections"].values():
+            self.assertTrue(col_info["downloaded"])
+            self.assertTrue(Path(col_info["file_path"]).is_file())
+
+        # Älteren .snapshot (>35 Tage) anlegen und Rotation prüfen
+        old_dt = datetime.now(timezone.utc) - timedelta(days=45)
+        old_snap = self.backup_service.qdrant_dir / f"{old_dt.strftime('%Y%m%d_%H%M%S')}_archive_images.snapshot"
+        old_snap.write_bytes(b"old")
+        removed = self.backup_service.rotate_backups(keep_days=7, keep_weeks=4)
+        self.assertGreaterEqual(removed, 1)
+        self.assertFalse(old_snap.exists())
+
+        # Scheduler starten & sauber stoppen
+        self.backup_service.start_scheduler(interval_hours=24)
+        self.assertIsNotNone(self.backup_service._scheduler_thread)
+        self.assertTrue(self.backup_service._scheduler_thread.is_alive())
+        self.backup_service.stop_scheduler()
+        self.assertFalse(self.backup_service._scheduler_thread.is_alive())
 
 
 if __name__ == "__main__":

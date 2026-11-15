@@ -243,7 +243,7 @@ Ermöglicht das Hinzufügen von Bildern direkt über die Weboberfläche:
    * Unterhalb des Import-Bereichs dokumentiert das Fehlerjournal beschädigte, korrupte oder nicht lesbare Scans mit Zeitstempel und genauer Fehlerursache.
    * Archivare können betroffene Dateien per 1-Klick in den geschützten Ordner `data/quarantine/` verschieben oder nach Behebung erneut scannen.
 4. **Automatisierte Online-Backups & Snapshots:**
-   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (`VACUUM INTO`) sowie von Qdrant-Vektor-Snapshots direkt über das Webinterface.
+   * Ermöglicht das sofortige Anlegen eines atomaren SQLite-Backups (`VACUUM INTO`) sowie das Erstellen und lokale Herunterladen von Qdrant-Vektor-Snapshots (`.snapshot`) direkt über das Webinterface (optional auch periodisch per `BACKUP_AUTO_ENABLED=true`).
    * Eine übersichtliche Snapshot-Tabelle listet alle Datensicherungen mit Zeitstempel und Dateigröße auf.
 5. **Findbuch-CSV/Excel-Synchronisation:**
    * Laden Sie bestehende Erschließungstabellen (CSV) hoch, um Altdaten aus ACTApro, Faust oder Excel abzugleichen.
@@ -287,7 +287,7 @@ Klick auf ein beliebiges Bild öffnet die vergrößerte Detailansicht:
   * Über die Tasten `↺ 90° links` / `↻ 90° rechts` (bzw. Taste `R`) rotierte Bilder werden non-destruktiv in der SQLite-Datenbank (`rotation_cw`) hinterlegt. Kacheln und Thumbnails werden im Cache bedarfsgerecht orientiert, während das Bildoriginal bitgenau erhalten bleibt.
 * **Schutzfristen, Sperrvermerke & Embargo (KDG § 29 / KAO):**
   * Bilder und Gesichts-Cluster können mit Sperrvermerken und Embargodaten versehen werden (`POST /images/protection` bzw. `POST /faces/clusters/{id}/protection`).
-  * Für Lesesaal-Gäste (`viewer`) und über die öffentliche IIIF-API werden gesperrte oder noch unter Schutzfrist stehende Bestände mit **HTTP 403 Forbidden** blockiert.
+  * Für Lesesaal-Gäste (`viewer`) werden gesperrte oder noch unter Schutzfrist stehende Bestände in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt sowie Exporten ausgefiltert; direkte Zugriffe über Bildabruf, IIIF oder PREMIS werden mit **HTTP 403 Forbidden** blockiert. Archivare und Administratoren behalten Lese- und Kuratierungszugriff.
 * **Biometrie-Löschung (Purge nach KDG § 23):**
   * Über `POST /faces/clusters/{id}/purge-biometrics` können alle biometrischen Vektoren und Bounding-Boxes einer Person unwiderruflich gelöscht werden, während die historischen Bildmaster als denkmalpflegerisches Kulturgut erhalten bleiben.
 * **Revisionssicheres De-Accessioning & Audit-Export:**

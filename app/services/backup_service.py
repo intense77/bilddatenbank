@@ -9,6 +9,9 @@ import json
 import logging
 import os
 import shutil
+import threading
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -23,6 +26,10 @@ class BackupService:
         self.backup_dir = base_backup_dir or Path("data/backups")
         self.sqlite_dir = self.backup_dir / "sqlite"
         self.qdrant_dir = self.backup_dir / "qdrant"
+        self._lock = threading.Lock()
+        self._scheduler_thread: Optional[threading.Thread] = None
+        self._scheduler_stop_event = threading.Event()
+        self._scheduler_interval_hours: int = 24
         self._ensure_dirs()
 
     def _ensure_dirs(self) -> None:
@@ -36,6 +43,52 @@ class BackupService:
                 return f"{size_bytes:.1f} {unit}"
             size_bytes /= 1024.0
         return f"{size_bytes:.1f} TB"
+
+    def _download_qdrant_snapshot(
+        self,
+        col_name: str,
+        snap_name: str,
+        target_path: Path,
+        timeout: float = 60.0,
+    ) -> Dict[str, Any]:
+        """Lädt einen erzeugten Qdrant-Collection-Snapshot per HTTP-REST lokal herunter."""
+        scheme = "https" if settings.QDRANT_HTTPS else "http"
+        col_q = urllib.parse.quote(col_name, safe="")
+        snap_q = urllib.parse.quote(snap_name, safe="")
+        url = f"{scheme}://{settings.QDRANT_HOST}:{settings.QDRANT_PORT}/collections/{col_q}/snapshots/{snap_q}"
+
+        headers = {}
+        if settings.QDRANT_API_KEY:
+            headers["api-key"] = settings.QDRANT_API_KEY
+
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        sha256 = hashlib.sha256()
+        total_bytes = 0
+        tmp_path = target_path.with_suffix(target_path.suffix + ".part")
+
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp_path, "wb") as out:
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    sha256.update(chunk)
+                    total_bytes += len(chunk)
+            tmp_path.replace(target_path)
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise
+
+        return {
+            "local_file": target_path.name,
+            "file_path": str(target_path),
+            "size_bytes": total_bytes,
+            "size_human": self._format_size(total_bytes),
+            "sha256": sha256.hexdigest(),
+            "downloaded": True,
+        }
 
     def create_backup(self, operator: str = "local_archivist") -> Dict[str, Any]:
         """
@@ -102,11 +155,22 @@ class BackupService:
                 for col_name in [settings.COLLECTION_IMAGES, settings.COLLECTION_FACES]:
                     try:
                         snap = qs.client.create_snapshot(collection_name=col_name)
-                        qdrant_snapshots[col_name] = {
-                            "name": getattr(snap, "name", str(snap)),
+                        snap_name = getattr(snap, "name", str(snap))
+                        col_info: Dict[str, Any] = {
+                            "name": snap_name,
                             "size": getattr(snap, "size", 0),
                             "created_at": getattr(snap, "creation_time", timestamp_str),
+                            "downloaded": False,
                         }
+                        if snap_name:
+                            target_snap = self.qdrant_dir / f"{timestamp_str}_{col_name}.snapshot"
+                            try:
+                                dl_info = self._download_qdrant_snapshot(col_name, snap_name, target_snap)
+                                col_info.update(dl_info)
+                            except Exception as dl_err:
+                                logger.warning("Download des Qdrant-Snapshots %s/%s fehlgeschlagen: %s", col_name, snap_name, dl_err)
+                                col_info["download_error"] = str(dl_err)
+                        qdrant_snapshots[col_name] = col_info
                     except Exception as col_err:
                         logger.warning("Qdrant-Snapshot für %s fehlgeschlagen: %s", col_name, col_err)
                         qdrant_snapshots[col_name] = {"error": str(col_err)}
@@ -199,14 +263,17 @@ class BackupService:
                 except Exception as e:
                     logger.warning("Konnte altes Backup nicht löschen: %s (%s)", path, e)
 
-        # Entsprechende Qdrant-Metadateien aufräumen
-        q_files = sorted(self.qdrant_dir.glob("qdrant_snapshot_*.json"))
+        # Entsprechende Qdrant-Metadateien und lokale .snapshot-Archive nach gleicher Retention aufräumen
+        q_files = sorted(list(self.qdrant_dir.glob("qdrant_snapshot_*.json")) + list(self.qdrant_dir.glob("*.snapshot")))
         for qf in q_files:
             try:
-                parts = qf.stem.replace("qdrant_snapshot_", "").split("_")
+                stem = qf.stem.replace("qdrant_snapshot_", "")
+                parts = stem.split("_")
                 dt = datetime.strptime(f"{parts[0]}_{parts[1]}", "%Y%m%d_%H%M%S").replace(tzinfo=timezone.utc)
                 if dt < max_retention_threshold:
                     qf.unlink()
+                    if qf.suffix == ".snapshot":
+                        removed_count += 1
             except Exception:
                 pass
 
@@ -238,15 +305,51 @@ class BackupService:
         total_bytes = sum(b["size_bytes"] for b in backups)
         last_backup = backups[0]["created_at"] if backups else None
 
+        qdrant_snaps = list(self.qdrant_dir.glob("*.snapshot"))
+        qdrant_bytes = sum(f.stat().st_size for f in qdrant_snaps if f.exists())
+
         return {
             "total_backups": len(backups),
             "total_size_bytes": total_bytes,
             "total_size_human": self._format_size(total_bytes),
+            "qdrant_snapshot_count": len(qdrant_snaps),
+            "qdrant_snapshot_size_bytes": qdrant_bytes,
+            "qdrant_snapshot_size_human": self._format_size(qdrant_bytes),
             "last_backup_at": last_backup,
             "backup_dir": str(self.backup_dir.resolve()),
             "sqlite_dir": str(self.sqlite_dir.resolve()),
             "qdrant_dir": str(self.qdrant_dir.resolve()),
         }
+
+    def start_scheduler(self, interval_hours: Optional[int] = None) -> None:
+        """Startet den periodischen Hintergrund-Scheduler für automatische Online-Backups."""
+        with self._lock:
+            if self._scheduler_thread is not None and self._scheduler_thread.is_alive():
+                return
+            if interval_hours is not None and interval_hours > 0:
+                self._scheduler_interval_hours = interval_hours
+            self._scheduler_stop_event.clear()
+            self._scheduler_thread = threading.Thread(
+                target=self._scheduler_loop,
+                daemon=True,
+                name="BackupScheduler",
+            )
+            self._scheduler_thread.start()
+            logger.info("Automatischer Backup-Scheduler gestartet (Intervall: %dh).", self._scheduler_interval_hours)
+
+    def stop_scheduler(self) -> None:
+        """Beendet den Hintergrund-Scheduler sauber."""
+        self._scheduler_stop_event.set()
+        if self._scheduler_thread is not None and self._scheduler_thread.is_alive():
+            self._scheduler_thread.join(timeout=2.0)
+
+    def _scheduler_loop(self) -> None:
+        interval_sec = max(60, self._scheduler_interval_hours * 3600)
+        while not self._scheduler_stop_event.wait(timeout=interval_sec):
+            try:
+                self.create_backup(operator="auto_scheduler")
+            except Exception as exc:
+                logger.error("Fehler im automatischen Backup-Scheduler: %s", exc)
 
 
 backup_service = BackupService()

@@ -44,10 +44,24 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning("Fixity-Heartbeat-Scheduler konnte nicht gestartet werden: %s", e)
 
+    if getattr(settings, "BACKUP_AUTO_ENABLED", False):
+        try:
+            from app.services.backup_service import backup_service
+            backup_service.start_scheduler(
+                getattr(settings, "BACKUP_AUTO_INTERVAL_HOURS", 24)
+            )
+        except Exception as e:
+            logger.warning("Automatischer Backup-Scheduler konnte nicht gestartet werden: %s", e)
+
     yield
     try:
         from app.services.fixity_service import fixity_service
         fixity_service.stop_heartbeat_scheduler()
+    except Exception:
+        pass
+    try:
+        from app.services.backup_service import backup_service
+        backup_service.stop_scheduler()
     except Exception:
         pass
     logger.info("Fahre Anwendung herunter...")

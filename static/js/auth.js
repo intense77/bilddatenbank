@@ -78,6 +78,15 @@ export function updateAuthUI() {
       el.setAttribute('title', 'Erfordert Archivar-Rechte (Anmeldung nötig)');
     }
   });
+
+  const quickLoginSection = document.getElementById('auth-quick-login-section');
+  if (quickLoginSection) {
+    if (currentUser?.demo_mode === true) {
+      quickLoginSection.classList.remove('hidden');
+    } else {
+      quickLoginSection.classList.add('hidden');
+    }
+  }
 }
 
 export function openAuthModal() {
@@ -173,10 +182,14 @@ export async function handleLogoutClick() {
   }
 }
 
-export function fillQuickAuth(username, password) {
+export function fillQuickAuth(username, password = '') {
   const usernameInput = document.getElementById('auth-username');
   const passwordInput = document.getElementById('auth-password');
   if (usernameInput) usernameInput.value = username;
   if (passwordInput) passwordInput.value = password;
-  handleAuthFormSubmit();
+  if (password) {
+    handleAuthFormSubmit();
+  } else if (passwordInput) {
+    passwordInput.focus();
+  }
 }

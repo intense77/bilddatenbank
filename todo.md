@@ -259,7 +259,7 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
   - [x] **Gebäude- & Architektur-Ähnlichkeitssuche:**
     * Typisierung sakraler Baukörper und Wiedererkennung architektonischer Elemente aus verschiedenen Blickwinkeln über historische Epochen hinweg.
   - [x] **Interaktive Koordinatenzuweisung & Standortermittlung:**
-    * Georeferenzierungs-Modul im Detail-Modal mit 1-Klick-Übernahme aus dem Pfarreien-Kataster, OpenStreetMap-Verlinkung und Offline Haversine Reverse-Geocoding (Nächste-Kirche-Ermittlung).
+    * Georeferenzierungs-Modul im Detail-Modal mit 1-Klick-Übernahme aus dem Pfarreien-Kataster, Offline-Koordinaten-Kopie (ohne externe Verlinkung) und Offline Haversine Reverse-Geocoding (Nächste-Kirche-Ermittlung).
   - [x] **Geografische Umkreissuche:**
     * `/api/archive/geo-search` mit Haversine-Distanzfilter für Recherchen im Umkreis (z. B. im Radius von 5, 10 oder 25 km um ein georeferenziertes Denkmal).
 
@@ -508,7 +508,7 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
     * *Problem:* Ein Ausfall oder Defekt der SQLite-DB oder der Qdrant-Instanz erfordert aufwendige Re-Indexierungen von hunderttausenden Vektoren.
     * *Lösung:* Integrierter Online-Backup-Dienst ([backup_service.py](file:///home/norbert/Bilderdatenbank/app/services/backup_service.py)):
       * Atomares SQLite-Backup im laufenden WAL-Betrieb: `VACUUM INTO 'data/backups/sqlite/metadata_backup_{timestamp}.db'` (mit SHA-256 Prüfsumme).
-      * Automatischer Aufruf der Qdrant-Snapshot-API (`/collections/{name}/snapshots`) mit JSON-Metadaten in `data/backups/qdrant/`.
+      * Automatischer Aufruf der Qdrant-Snapshot-API (`/collections/{name}/snapshots`) inklusive lokalem HTTP-Download der `.snapshot`-Archive (SHA-256) und Metadaten in `data/backups/qdrant/` sowie optionalem Hintergrund-Scheduler (`BACKUP_AUTO_ENABLED`).
       * Automatische Rotationsrichtlinie: 7 Tages-Backups, 4 Wochen-Backups.
       * REST-Endpunkte `/api/system/backup` und `/api/system/backups` sowie UI-Widget (`#system-backups-card`) im Import-Tab.
       * Getestet in [tests/test_ingest_resilience_and_backup.py](file:///home/norbert/Bilderdatenbank/tests/test_ingest_resilience_and_backup.py).
@@ -677,4 +677,22 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
     * **Dokumenten-Sperrfristen & IIIF-Schutz:** `POST /api/images/protection`; IIIF Image- und Manifest-Routen blockieren gesperrte Scans mit HTTP 403 Forbidden.
     * **Revisionssicheres De-Accessioning-Protokoll (`record_deaccession_log`):** Sichert vor der physischen Löschung eines Dokuments die SHA-256 und SHA-512 Prüfsummen, Signatur, Titel und Rechtsgrundlage.
     * **Behördlicher Audit-Export (`GET /api/system/audit-log/export`):** Download des KDG-Audit-Logs wahlweise als JSON oder CSV für Datenschutzprüfungen.
+
+---
+
+## 34. Sicherheits-, KDG- & Betriebs-Audit (Implementiert Nov 2026)
+* **Ziel:** Behebung aller im Code-Audit identifizierten Start-/Laufzeitfehler, lückenlose KDG-§-29-Durchsetzung sowie Härtung für den 24/7-Produktivbetrieb.
+* **Umgesetzte Maßnahmen:**
+  - [x] **Paket 1 – Sofort-Fixes & Funktionale Reparaturen:**
+    * Ergänzung fehlender Imports in `config.py`, `system.py`, `image_rotation_service.py`, `clustering_service.py`, `collections.py`, `search.py` und `archive.py`.
+    * Vollständige Geo-, Konservierungs- und Sperr-Metadaten in `GET /images/details`.
+    * Frontend-State-Synchronisation zwischen `static/app.js` und `static/js/main.js` (`window.lightboxItems`-Bridge, korrigierte Endpunkte `/images/details` & `/images/serve`, Offline-Koordinaten-Kopie statt OpenStreetMap-Link).
+  - [x] **Paket 2 – Datenschutz & KDG-§-29-Härtung:**
+    * Einheitliche `is_item_blocked_for_user` / `is_cluster_blocked_for_user` / `ensure_item_accessible` Prüfungen über Suche, Details, IIIF, PREMIS, Netzwerk, Geo, OCR, Zweiblatt, Kollektionen und Exporte (`403` für `viewer`, Vollzugriff für Archivar/Admin).
+    * Path-Sandboxing für Findbuch-Synchronisation (`validate_safe_findbuch_path`).
+    * Entfernung eingebetteter Klartext-Passwörter im Login-Modal; Schnell-Login nur noch bei `AUTH_DEMO_MODE=true`.
+  - [x] **Paket 3 – 24/7-Betrieb, Backup & UI-Feinschliff:**
+    * Deterministische Schließung von SQLite-Verbindungen via `_ClosingConnection` und Schließen von `log_handle` nach `subprocess.Popen`.
+    * Lokaler Download & Rotation von Qdrant-`.snapshot`-Archiven sowie optionaler `BackupScheduler` (`BACKUP_AUTO_ENABLED`).
+    * Interaktives Aufziehen von Schadens-Bounding-Boxes auf `#damage-draw-layer` und Bereinigung von 715 duplizierten Legacy-Zeilen in `static/app.js`.
 

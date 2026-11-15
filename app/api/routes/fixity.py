@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 
-from app.core.auth import User, require_curator
+from app.core.auth import User, get_current_user, is_viewer_only, require_curator
 from app.core.security import validate_safe_image_path
 from app.services.fixity_service import fixity_service
 from app.services.metadata_db import metadata_db
@@ -27,7 +27,7 @@ class BatchPremisExportRequest(BaseModel):
 
 
 @router.get("/status")
-def get_fixity_status():
+def get_fixity_status(current_user: Optional[User] = Depends(get_current_user)):
     """
     Liefert den aktuellen Integritätsstatus der Master-Dateien,
     den Fortschritt laufender Hintergrundprüfungen und Bitrot-Warnungen.
@@ -73,6 +73,7 @@ def start_fixity_verification(
 @router.get("/premis")
 def export_single_premis_xml(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Erzeugt ein standardkonformes PREMIS 3.0 XML (ISO 14721 OAIS)
@@ -80,6 +81,12 @@ def export_single_premis_xml(
     """
     safe_path = validate_safe_image_path(path)
     abs_str = str(safe_path.resolve())
+
+    if is_viewer_only(current_user) and metadata_db.is_item_blocked(abs_str):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
+        )
 
     try:
         xml_bytes = fixity_service.export_premis_for_path(abs_str)
@@ -102,6 +109,7 @@ def export_single_premis_xml(
 @router.post("/premis/export")
 def export_batch_premis_xml(
     req: BatchPremisExportRequest,
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Exportiert ein gebündeltes PREMIS 3.0 XML-Archivpaket für eine Liste von Digitalisaten
@@ -114,7 +122,15 @@ def export_batch_premis_xml(
     for p in req.paths:
         try:
             sp = validate_safe_image_path(p)
-            valid_paths.append(str(sp.resolve()))
+            abs_p = str(sp.resolve())
+            if is_viewer_only(current_user) and metadata_db.is_item_blocked(abs_p):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Export verweigert: Mindestens ein ausgewähltes Dokument unterliegt einer aktiven archivischen Schutzfrist (KDG § 29).",
+                )
+            valid_paths.append(abs_p)
+        except HTTPException:
+            raise
         except Exception:
             continue
 

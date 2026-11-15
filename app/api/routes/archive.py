@@ -7,12 +7,22 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, B
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
-from app.core.auth import User, require_admin, require_curator
+from app.core.auth import (
+    User,
+    ensure_item_accessible,
+    get_current_user,
+    is_cluster_blocked_for_user,
+    is_item_blocked_for_user,
+    is_viewer_only,
+    require_admin,
+    require_curator,
+)
 from app.core.security import (
     ALLOWED_IMAGE_EXTENSIONS,
     register_allowed_archive_dir,
     get_allowed_base_dirs,
     resolve_archive_path,
+    validate_safe_findbuch_path,
 )
 from app.api.deps import get_indexing_service, get_clustering_service
 from app.services.indexing_service import IndexingService
@@ -446,7 +456,6 @@ async def index_existing_folder(
     log_dir = Path(".cache")
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "indexing_worker.log"
-    log_handle = open(log_file, "a", encoding="utf-8")
 
     cmd = [
         sys.executable,
@@ -469,12 +478,17 @@ async def index_existing_folder(
     if request.cluster_faces:
         cmd.append("--cluster-faces")
 
-    process = subprocess.Popen(
-        cmd,
-        stdout=log_handle,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,  # Eigenständige Prozessgruppe
-    )
+    log_handle = open(log_file, "a", encoding="utf-8")
+    try:
+        process = subprocess.Popen(
+            cmd,
+            stdout=log_handle,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,  # Eigenständige Prozessgruppe
+        )
+    finally:
+        # Elternprozess benötigt das Handle nicht mehr; Kindprozess hält eigenen FD.
+        log_handle.close()
     update_indexing_progress({"pid": process.pid})
     logger.info("Isolierter Indexierungs-Prozess gestartet (PID: %d, Job-ID: %s).", process.pid, new_job_id)
 
@@ -597,7 +611,10 @@ class TwoSidedNotesRequest(BaseModel):
 
 
 @router.get("/two-sided")
-def get_two_sided_info(path: str):
+def get_two_sided_info(
+    path: str,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Liefert Zweiblatt-Informationen (Recto/Verso) für ein Archivbild:
     Erkennt automatisch, ob eine zusammengehörige Rückseite existiert, und liefert
@@ -607,7 +624,13 @@ def get_two_sided_info(path: str):
     from app.services.recto_verso_service import recto_verso_service
 
     safe_path = validate_safe_image_path(path)
+    ensure_item_accessible(str(safe_path.resolve()), current_user)
     info = recto_verso_service.get_two_sided_info(safe_path)
+    if is_viewer_only(current_user) and info.get("companion_path") and is_item_blocked_for_user(info["companion_path"], current_user):
+        info["companion_exists"] = False
+        info["companion_path"] = None
+        info["companion_ocr_text"] = None
+        info["verso_notes"] = None
     return info
 
 
@@ -654,7 +677,10 @@ class OcrSaveRequest(BaseModel):
 
 
 @router.get("/ocr")
-def get_ocr_details(path: str):
+def get_ocr_details(
+    path: str,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """
     Liefert den erkannten OCR-Text sowie Status und Zweiblatt-Zusammenhang für ein Digitalisat.
     """
@@ -665,6 +691,7 @@ def get_ocr_details(path: str):
 
     safe_path = validate_safe_image_path(path)
     abs_str = str(safe_path.resolve())
+    ensure_item_accessible(abs_str, current_user)
 
     ocr_text = metadata_db.get_ocr_text(abs_str) or ""
     two_sided = recto_verso_service.get_two_sided_info(safe_path)
@@ -1043,9 +1070,7 @@ async def preview_findbuch_sync(
         content = await file.read()
         filename = file.filename or "findbuch.csv"
     elif file_path:
-        p = Path(file_path)
-        if not p.exists() or not p.is_file():
-            raise HTTPException(status_code=400, detail=f"Datei '{file_path}' existiert nicht.")
+        p = validate_safe_findbuch_path(file_path)
         content = p.read_bytes()
         filename = p.name
     else:
@@ -1077,9 +1102,7 @@ async def apply_findbuch_sync(
         content = await file.read()
         filename = file.filename or "findbuch.csv"
     elif file_path:
-        p = Path(file_path)
-        if not p.exists() or not p.is_file():
-            raise HTTPException(status_code=400, detail=f"Datei '{file_path}' existiert nicht.")
+        p = validate_safe_findbuch_path(file_path)
         content = p.read_bytes()
         filename = p.name
     else:
@@ -1211,10 +1234,13 @@ def get_georeferenced_points(
     diocese: Optional[str] = Query(None),
     parish: Optional[str] = Query(None),
     limit: int = Query(500, ge=1, le=2000),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """Liefert alle georeferenzierten Digitalisate für die interaktive Leaflet-Karte."""
     from app.services.gazetteer_service import gazetteer_service
     points = gazetteer_service.get_geo_images_for_map(diocese=diocese, parish=parish, limit=limit)
+    if is_viewer_only(current_user):
+        points = [pt for pt in points if not is_item_blocked_for_user(pt.get("file_path"), current_user)]
     return {"status": "success", "count": len(points), "points": points}
 
 
@@ -1224,10 +1250,13 @@ def search_geo_radius(
     lon: float = Query(..., description="Längengrad des Suchzentrums"),
     radius_km: float = Query(10.0, ge=0.1, le=200.0, description="Suchradius in Kilometern"),
     limit: int = Query(50, ge=1, le=200),
+    current_user: Optional[User] = Depends(get_current_user),
 ):
     """Sucht Digitalisate im Umkreis (Haversine-Distanz) um gegebene Koordinaten."""
     from app.services.gazetteer_service import gazetteer_service
     results = gazetteer_service.search_by_geo_radius(latitude=lat, longitude=lon, radius_km=radius_km, limit=limit)
+    if is_viewer_only(current_user):
+        results = [r for r in results if not is_item_blocked_for_user(r.get("file_path"), current_user)]
     return {"status": "success", "center": {"lat": lat, "lon": lon}, "radius_km": radius_km, "count": len(results), "results": results}
 
 
@@ -1276,9 +1305,13 @@ def get_carrier_types():
 
 
 @router.get("/conservation/damages")
-def get_damages_for_image(file_path: str = Query(..., description="Dateipfad des Bildes")):
+def get_damages_for_image(
+    file_path: str = Query(..., description="Dateipfad des Bildes"),
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """Liest alle Schadensannotationen für ein Archivbild."""
     from app.services.conservation_service import conservation_service
+    ensure_item_accessible(file_path, current_user)
     damages = conservation_service.get_damages_for_image(file_path)
     return {"status": "success", "file_path": file_path, "count": len(damages), "damages": damages}
 
@@ -1369,9 +1402,17 @@ class PersonBiographyRequest(BaseModel):
 
 
 @router.get("/persons/{cluster_id}/biography")
-def get_person_biography(cluster_id: str):
+def get_person_biography(
+    cluster_id: str,
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """Liest die biografischen Lebensdaten zu einem Personen-Cluster."""
     from app.services.lifeline_service import lifeline_service
+    if is_cluster_blocked_for_user(cluster_id, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Für diese Person besteht ein archivischer Schutzvermerk (KDG § 29).",
+        )
     bio = lifeline_service.get_biography(cluster_id)
     return {"status": "success", "cluster_id": cluster_id, "biography": bio}
 
@@ -1398,16 +1439,29 @@ def save_person_biography(
 
 
 @router.get("/persons/{cluster_id}/timeline")
-def get_person_lifeline(cluster_id: str):
+def get_person_lifeline(
+    cluster_id: str,
+    clustering_service: ClusteringService = Depends(get_clustering_service),
+    current_user: Optional[User] = Depends(get_current_user),
+):
     """Liefert chronologisch sortierte Porträts mit geschätztem Lebensalter zum Aufnahmezeitpunkt."""
-    from app.services.clustering_service import clustering_service
     from app.services.lifeline_service import lifeline_service
+
+    if is_cluster_blocked_for_user(cluster_id, current_user):
+        raise HTTPException(
+            status_code=403,
+            detail="Zugriff verweigert: Für diese Person besteht ein archivischer Schutzvermerk (KDG § 29).",
+        )
 
     details = clustering_service.get_cluster_details(cluster_id)
     if not details:
         raise HTTPException(status_code=404, detail=f"Personen-Cluster '{cluster_id}' nicht gefunden.")
 
-    timeline = lifeline_service.build_cluster_timeline(cluster_id=cluster_id, faces=details.get("faces", []))
+    faces = details.get("faces", [])
+    if is_viewer_only(current_user):
+        faces = [f for f in faces if not is_item_blocked_for_user(f.get("file_path"), current_user)]
+
+    timeline = lifeline_service.build_cluster_timeline(cluster_id=cluster_id, faces=faces)
     return {"status": "success", "data": timeline}
 
 
@@ -1415,12 +1469,13 @@ def get_person_lifeline(cluster_id: str):
 def get_cross_decade_lifeline_suggestions(
     min_year_gap: int = Query(15, ge=5, le=50, description="Mindestzeitabstand in Jahren"),
     max_year_gap: int = Query(65, ge=20, le=90, description="Maximaler Zeitabstand in Jahren"),
+    clustering_service: ClusteringService = Depends(get_clustering_service),
+    curator: Optional[User] = Depends(require_curator),
 ):
     """
     Sucht archivweit nach Personen-Clustern, die dieselbe Persönlichkeit in unterschiedlichen
     Lebensaltern darstellen könnten (Age-Invariant Face Tracking über Jahrzehnte hinweg).
     """
-    from app.services.clustering_service import clustering_service
     from app.services.lifeline_service import lifeline_service
 
     clusters = clustering_service.get_clusters(include_preview=True, include_faces=True)

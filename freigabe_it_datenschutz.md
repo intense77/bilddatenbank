@@ -93,7 +93,7 @@ Das System ist architektonisch so konzipiert, dass es in einem **vollständig is
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **FastAPI Webserver** | `8000` | HTTP / TCP | `0.0.0.0` oder `127.0.0.1` | Internes Archivnetz | Benutzeroberfläche, REST-API, IIIF-Dienst |
 | **Qdrant Vektor-DB** | `6333` | HTTP / TCP | `127.0.0.1` (Localhost) | Nur Server-intern | Speicherung von Ähnlichkeitsvektoren |
-| **Externe Ports** | *Keine* | – | – | **Gesperrt** | Das System öffnet keine ausgehenden Verbindungen |
+| **Externe Ports** | *Keine* | – | – | **Gesperrt** | Das System öffnet keine ausgehenden Verbindungen (auch Georeferenzierungs-Koordinaten werden offline kopiert, ohne externe Karten-Links); Login-Schnellauswahl ist im Produktivmodus deaktiviert (`AUTH_DEMO_MODE=false`) |
 
 ### B.3 Offline-Assets & CDN-Freiheit
 Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für IIIF, Icons) sind lokal als statische Dateien unter `static/` hinterlegt. Das System sendet zur Laufzeit **null Requests** an externe Server (weder Google Fonts, Cloudflare noch npm-CDNs).
