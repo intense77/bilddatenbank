@@ -123,3 +123,19 @@ def test_thumbnail_cache_api_endpoints():
     assert res_prune.status_code == 200
     prune_data = res_prune.json()
     assert "status" in prune_data
+
+
+def test_ml_idle_unload_and_endpoint():
+    """Prüft das Entladen gecachter ML-Modelle über unload_ml_models() und /api/system/ml/unload."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api.deps import unload_ml_models
+
+    res = unload_ml_models(force=True)
+    assert res["unloaded"] is True
+
+    client = TestClient(app)
+    admin_headers = {"Authorization": "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"}
+    resp = client.post("/api/system/ml/unload", headers=admin_headers)
+    assert resp.status_code == 200
+    assert resp.json()["unloaded"] is True

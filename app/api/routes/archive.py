@@ -386,22 +386,9 @@ def scan_folder(
     }
 
 
-@router.post("/index-folder")
-async def index_existing_folder(
-    request: IndexFolderRequest,
-    admin: Optional[User] = Depends(require_admin),
-):
-    """
-    Bindet einen bestehenden Ordner auf dem Rechner/Server ohne Verschieben ein
-    und indexiert alle Bilder in einem vollständig isolierten Hintergrund-Subprozess.
-    Schützt den Webserver dauerhaft vor Memory-Lecks, Heap-Fragmentierung und OOM-Kills.
-    """
-    path = resolve_archive_path(request.folder_path)
-
-    if not path.is_dir():
-        raise HTTPException(status_code=400, detail=f"Ungültiges Verzeichnis: {path}")
-
-    from app.services.indexing_service import get_current_indexing_progress, update_indexing_progress
+def _ensure_no_indexing_worker_running() -> None:
+    """Prüft, ob bereits ein aktiver Hintergrund-Indexierungsprozess läuft, und wirft ggf. HTTP 409."""
+    from app.services.indexing_service import get_current_indexing_progress
 
     current_state = get_current_indexing_progress()
     if current_state.get("is_running"):
@@ -420,20 +407,30 @@ async def index_existing_folder(
                 detail="Es läuft bereits eine Indexierung im Hintergrund. Bitte warten Sie, bis diese abgeschlossen ist.",
             )
 
-    # 1. Pfad in den erlaubten Archiv-Pfaden registrieren und in .env sichern
-    registered_path = register_allowed_archive_dir(path, persist=True)
-    logger.info("Ordner '%s' für Bildzugriff registriert.", registered_path)
 
-    # 2. Status initialisieren
+def _spawn_indexing_worker(
+    target_folder: Path,
+    *,
+    batch_name: Optional[str] = None,
+    batch_notes: Optional[str] = None,
+    recursive: bool = True,
+    force: bool = False,
+    cluster_faces: bool = False,
+) -> dict:
+    """Startet den isolierten Indexierungs-Worker als eigenen OS-Subprozess."""
+    import subprocess
+    import sys
     import uuid
     from datetime import datetime, timezone
+    from app.services.indexing_service import update_indexing_progress
+
     new_job_id = uuid.uuid4().hex[:12]
     now_iso = datetime.now(timezone.utc).isoformat()
     update_indexing_progress({
         "job_id": new_job_id,
         "is_running": True,
         "finished": False,
-        "folder_path": str(registered_path),
+        "folder_path": str(target_folder),
         "total_found": 0,
         "processed_count": 0,
         "current_file": "Starte isolierten Hintergrund-Worker...",
@@ -449,10 +446,6 @@ async def index_existing_folder(
         "clustering_message": None,
     })
 
-    # 3. Isolierten Subprozess starten (vollständige RAM-Isolation gegen OOM & Heap-Lecks)
-    import subprocess
-    import sys
-
     log_dir = Path(".cache")
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / "indexing_worker.log"
@@ -461,21 +454,18 @@ async def index_existing_folder(
         sys.executable,
         "-m",
         "app.workers.indexing_worker",
-        "--folder", str(registered_path),
+        "--folder", str(target_folder),
         "--job-id", new_job_id,
         "--batch-id", f"batch_{new_job_id}",
     ]
-    if request.batch_name and request.batch_name.strip():
-        cmd.extend(["--batch-name", request.batch_name.strip()])
-    if request.batch_notes and request.batch_notes.strip():
-        cmd.extend(["--notes", request.batch_notes.strip()])
-    if request.recursive:
-        cmd.append("--recursive")
-    else:
-        cmd.append("--no-recursive")
-    if request.force:
+    if batch_name and batch_name.strip():
+        cmd.extend(["--batch-name", batch_name.strip()])
+    if batch_notes and batch_notes.strip():
+        cmd.extend(["--notes", batch_notes.strip()])
+    cmd.append("--recursive" if recursive else "--no-recursive")
+    if force:
         cmd.append("--force")
-    if request.cluster_faces:
+    if cluster_faces:
         cmd.append("--cluster-faces")
 
     log_handle = open(log_file, "a", encoding="utf-8")
@@ -484,11 +474,12 @@ async def index_existing_folder(
             cmd,
             stdout=log_handle,
             stderr=subprocess.STDOUT,
-            start_new_session=True,  # Eigenständige Prozessgruppe
+            start_new_session=True,
         )
     finally:
         # Elternprozess benötigt das Handle nicht mehr; Kindprozess hält eigenen FD.
         log_handle.close()
+
     update_indexing_progress({"pid": process.pid})
     logger.info("Isolierter Indexierungs-Prozess gestartet (PID: %d, Job-ID: %s).", process.pid, new_job_id)
 
@@ -496,9 +487,39 @@ async def index_existing_folder(
         "status": "started",
         "job_id": new_job_id,
         "pid": process.pid,
-        "folder_path": str(registered_path),
+        "folder_path": str(target_folder),
         "message": "Indexierung wurde erfolgreich als isolierter Prozess gestartet.",
     }
+
+
+@router.post("/index-folder")
+async def index_existing_folder(
+    request: IndexFolderRequest,
+    admin: Optional[User] = Depends(require_admin),
+):
+    """
+    Bindet einen bestehenden Ordner auf dem Rechner/Server ohne Verschieben ein
+    und indexiert alle Bilder in einem vollständig isolierten Hintergrund-Subprozess.
+    Schützt den Webserver dauerhaft vor Memory-Lecks, Heap-Fragmentierung und OOM-Kills.
+    """
+    path = resolve_archive_path(request.folder_path)
+
+    if not path.is_dir():
+        raise HTTPException(status_code=400, detail=f"Ungültiges Verzeichnis: {path}")
+
+    _ensure_no_indexing_worker_running()
+
+    registered_path = register_allowed_archive_dir(path, persist=True)
+    logger.info("Ordner '%s' für Bildzugriff registriert.", registered_path)
+
+    return _spawn_indexing_worker(
+        registered_path,
+        batch_name=request.batch_name,
+        batch_notes=request.batch_notes,
+        recursive=request.recursive,
+        force=request.force,
+        cluster_faces=request.cluster_faces,
+    )
 
 
 @router.post("/upload")
@@ -506,31 +527,32 @@ async def upload_archive_images(
     files: List[UploadFile] = File(..., description="Eine oder mehrere Bilddateien oder Sidecar-JSONs"),
     subfolder: Optional[str] = Form(None, description="Optionaler Unterordner innerhalb des Archivs"),
     enable_clustering: bool = Form(default=True, description="Clustering nach Upload ausführen"),
-    indexing_service: IndexingService = Depends(get_indexing_service),
-    clustering_service: ClusteringService = Depends(get_clustering_service),
     admin: Optional[User] = Depends(require_admin),
 ):
     """
-    Nimmt per Drag-and-Drop hochgeladene Bilder (und optionale .json-Sidecars) entgegen,
-    speichert sie im Archivordner und indexiert sie sofort.
+    Nimmt per Drag-and-Drop hochgeladene Bilder (und optionale .json-Sidecars) per Chunk-Streaming
+    mit Größenlimit und SHA-256-Dublettencheck entgegen und startet die Indexierung im isolierten Worker.
     """
+    import hashlib
+    from app.services.metadata_db import metadata_db
+
     base_target = Path(settings.ARCHIVE_DATA_DIR).resolve()
     if subfolder and subfolder.strip():
-        # Verhindere Path-Traversal im Subfolder
         safe_sub = Path(subfolder.strip()).name
         target_dir = base_target / safe_sub
     else:
         target_dir = base_target / "uploads"
 
     target_dir.mkdir(parents=True, exist_ok=True)
+    max_bytes = max(1, getattr(settings, "MAX_UPLOAD_FILE_MB", 250)) * 1024 * 1024
 
     saved_images: List[Path] = []
     saved_sidecars: List[Path] = []
+    duplicates_skipped: List[dict] = []
 
     for file in files:
         if not file.filename:
             continue
-        # Dateiname bereinigen
         safe_name = Path(file.filename).name
         target_path = target_dir / safe_name
         suffix = target_path.suffix.lower()
@@ -538,70 +560,68 @@ async def upload_archive_images(
         if suffix not in ALLOWED_IMAGE_EXTENSIONS and suffix != ".json":
             continue
 
+        tmp_path = target_dir / f".{safe_name}.part_{os.getpid()}"
+        sha256 = hashlib.sha256()
+        total_written = 0
         try:
-            content = await file.read()
-            with open(target_path, "wb") as f:
-                f.write(content)
+            with open(tmp_path, "wb") as out:
+                while True:
+                    chunk = await file.read(65536)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > max_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Datei '{safe_name}' überschreitet das Upload-Limit von {getattr(settings, 'MAX_UPLOAD_FILE_MB', 250)} MB.",
+                        )
+                    sha256.update(chunk)
+                    out.write(chunk)
 
+            if suffix != ".json":
+                digest = sha256.hexdigest()
+                existing = metadata_db.find_by_sha256(digest)
+                if existing:
+                    tmp_path.unlink(missing_ok=True)
+                    duplicates_skipped.append({
+                        "file_name": safe_name,
+                        "sha256": digest,
+                        "existing_path": existing.get("file_path"),
+                    })
+                    continue
+
+            tmp_path.replace(target_path)
             if suffix == ".json":
                 saved_sidecars.append(target_path)
             else:
                 saved_images.append(target_path)
+        except HTTPException:
+            tmp_path.unlink(missing_ok=True)
+            raise
         except Exception as e:
+            tmp_path.unlink(missing_ok=True)
             logger.error("Fehler beim Speichern der Datei '%s': %s", safe_name, e)
 
-    indexed_count = 0
-    total_faces = 0
-    results = []
-
-    for img_path in saved_images:
-        success, num_faces = indexing_service.index_image_file(img_path, base_dir=base_target)
-        if success:
-            indexed_count += 1
-            total_faces += num_faces
-            results.append({
-                "file_name": img_path.name,
-                "file_path": str(img_path),
-                "faces_detected": num_faces,
-            })
-
-    # Clustering ausführen, falls Gesichter erkannt wurden und Gesamtbestand im Rahmen liegt
-    clustering_performed = False
-    if (
-        enable_clustering
-        and settings.ENABLE_FACE_RECOGNITION
-        and total_faces > 0
-    ):
-        total_coll_faces = 0
-        try:
-            coll_info = clustering_service.qdrant.client.get_collection(settings.COLLECTION_FACES)
-            total_coll_faces = coll_info.points_count or 0
-        except Exception:
-            pass
-
-        max_threshold = getattr(settings, "AUTO_CLUSTER_MAX_FACES", 500000)
-        if total_coll_faces <= max_threshold:
-            try:
-                clustering_service.run_clustering()
-                clustering_performed = True
-            except Exception as e:
-                logger.warning("Clustering nach Upload fehlgeschlagen: %s", e)
-        else:
-            logger.info(
-                "Automatisches Clustering nach Upload übersprungen: Archiv enthält %d Gesichter (Schwelle: %d).",
-                total_coll_faces,
-                max_threshold,
-            )
+    worker_info = None
+    if saved_images:
+        _ensure_no_indexing_worker_running()
+        worker_info = _spawn_indexing_worker(
+            target_dir,
+            batch_name=f"Web-Upload ({target_dir.name})",
+            recursive=False,
+            force=False,
+            cluster_faces=enable_clustering,
+        )
 
     return {
-        "status": "success",
+        "status": "started" if worker_info else "success",
         "target_directory": str(target_dir),
         "uploaded_images": len(saved_images),
         "uploaded_sidecars": len(saved_sidecars),
-        "indexed_images": indexed_count,
-        "faces_detected": total_faces,
-        "clustering_performed": clustering_performed,
-        "items": results,
+        "duplicates_skipped": duplicates_skipped,
+        "job_id": worker_info["job_id"] if worker_info else None,
+        "pid": worker_info["pid"] if worker_info else None,
+        "items": [{"file_name": p.name, "file_path": str(p)} for p in saved_images],
     }
 
 
@@ -870,6 +890,102 @@ def save_ocr(
         "file_path": abs_str,
         "ocr_text": req.ocr_text,
     }
+
+
+class BatchOcrRequest(BaseModel):
+    only_verso: bool = Field(default=True, description="Nur Rückseiten (Verso) ohne OCR-Text verarbeiten")
+    profile: str = Field(default="auto", description="OCR-Profil ('auto', 'handwritten', 'fraktur', 'printed', 'latin')")
+    languages: Optional[str] = Field(default=None, description="Optionale Tesseract-Sprachen")
+    limit: int = Field(default=200, ge=1, le=2000, description="Maximale Anzahl zu verarbeitender Scans")
+
+
+import threading as _threading
+
+_ocr_batch_lock = _threading.Lock()
+_ocr_batch_state: dict = {
+    "is_running": False,
+    "total": 0,
+    "processed": 0,
+    "succeeded": 0,
+    "failed": 0,
+    "last_file": None,
+    "error": None,
+}
+
+
+def _run_batch_ocr_worker(paths: List[str], profile: str, languages: Optional[str]) -> None:
+    from app.services.ocr_service import ocr_service
+    from app.services.metadata_db import metadata_db
+
+    for p_str in paths:
+        try:
+            p = Path(p_str)
+            if p.is_file():
+                res = ocr_service.extract_text_from_image(p, languages=languages, profile=profile)
+                text = (res.get("ocr_text") or "").strip()
+                if text:
+                    metadata_db.save_ocr_text(str(p.resolve()), text)
+                with _ocr_batch_lock:
+                    _ocr_batch_state["succeeded"] += 1
+            else:
+                with _ocr_batch_lock:
+                    _ocr_batch_state["failed"] += 1
+        except Exception as exc:
+            logger.debug("Stapel-OCR Fehler bei %s: %s", p_str, exc)
+            with _ocr_batch_lock:
+                _ocr_batch_state["failed"] += 1
+        finally:
+            with _ocr_batch_lock:
+                _ocr_batch_state["processed"] += 1
+                _ocr_batch_state["last_file"] = Path(p_str).name
+
+    with _ocr_batch_lock:
+        _ocr_batch_state["is_running"] = False
+
+
+@router.post("/ocr/batch")
+def start_batch_ocr(
+    req: BatchOcrRequest = BatchOcrRequest(),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Startet eine asynchrone Stapel-OCR für alle Bilder/Rückseiten ohne gespeicherten OCR-Text."""
+    from app.services.ocr_service import ocr_service
+    from app.services.metadata_db import metadata_db
+
+    if not ocr_service.is_available():
+        raise HTTPException(status_code=503, detail="Tesseract OCR ist auf diesem System nicht verfügbar.")
+
+    with _ocr_batch_lock:
+        if _ocr_batch_state["is_running"]:
+            raise HTTPException(status_code=409, detail="Es läuft bereits ein Stapel-OCR-Auftrag.")
+        paths = metadata_db.get_paths_missing_ocr(only_verso=req.only_verso, limit=req.limit)
+        if not paths:
+            return {"status": "nothing_to_do", "total": 0}
+        _ocr_batch_state.update({
+            "is_running": True,
+            "total": len(paths),
+            "processed": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "last_file": None,
+            "error": None,
+        })
+
+    worker = _threading.Thread(
+        target=_run_batch_ocr_worker,
+        args=(paths, req.profile, req.languages),
+        daemon=True,
+        name="OCRBatchWorker",
+    )
+    worker.start()
+    return {"status": "started", "total": len(paths), "only_verso": req.only_verso}
+
+
+@router.get("/ocr/batch/status")
+def get_batch_ocr_status(curator: Optional[User] = Depends(require_curator)):
+    """Liefert den Fortschritt des laufenden oder letzten Stapel-OCR-Auftrags."""
+    with _ocr_batch_lock:
+        return dict(_ocr_batch_state)
 
 
 
@@ -1485,5 +1601,115 @@ def get_cross_decade_lifeline_suggestions(
         max_year_gap=max_year_gap,
     )
     return {"status": "success", "count": len(suggestions), "suggestions": suggestions}
+
+
+# ==============================================================================
+# PHASE 4: KDG-AMPEL, DIN-EN-16095 DOSSIER, FOTOATELIER-LEXIKON & PLAUSIBILITÄT
+# ==============================================================================
+
+
+class PhotoStudioRequest(BaseModel):
+    name: str = Field(..., min_length=2)
+    city: Optional[str] = None
+    address: Optional[str] = None
+    active_from: Optional[int] = Field(None, ge=1800, le=2100)
+    active_to: Optional[int] = Field(None, ge=1800, le=2100)
+    patterns: List[str] = Field(default_factory=list)
+    notes: Optional[str] = None
+
+
+@router.get("/kdg/protection-traffic-light")
+def get_kdg_protection_traffic_light(
+    within_days: int = Query(90, ge=1, le=3650, description="Vorschauzeitraum für bald ablaufende Fristen"),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Liefert die KDG-Schutzfristen-Ampel (abgelaufen, bald ablaufend, aktiv) für Kuratoren."""
+    from app.services.metadata_db import metadata_db
+    return {"status": "success", **metadata_db.get_expiring_protections(within_days=within_days)}
+
+
+@router.get("/conservation/dossier/pdf")
+def export_conservation_dossier_pdf(
+    file_path: Optional[str] = Query(None, description="Einzelnes Bild für das Restaurierungs-Dossier"),
+    min_level: str = Query("III", description="Minimale Erhaltungsstufe ('I'..'IV'), falls kein file_path angegeben"),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Exportiert ein druckfähiges DIN-EN-16095-Restaurierungs-Dossier (PDF) inklusive Schadensmarkierungen."""
+    from fastapi.responses import Response
+    from app.core.security import validate_safe_image_path
+    from app.services.conservation_service import conservation_service
+    from app.services.metadata_db import metadata_db
+    from app.services.pdf_export_service import pdf_export_service
+
+    items: List[dict] = []
+    if file_path:
+        safe = validate_safe_image_path(file_path)
+        abs_str = str(safe.resolve())
+        meta = metadata_db.get_metadata(abs_str) or {"file_path": abs_str, "file_name": safe.name}
+        meta["damages"] = conservation_service.get_damages_for_image(abs_str)
+        items.append(meta)
+    else:
+        level_order = {"I": 1, "II": 2, "III": 3, "IV": 4}
+        min_rank = level_order.get(min_level.upper(), 3)
+        with metadata_db._get_connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM metadata WHERE preservation_level IS NOT NULL ORDER BY preservation_level DESC, updated_at DESC LIMIT 50;"
+            ).fetchall()
+        for r in rows:
+            d = dict(r)
+            if level_order.get((d.get("preservation_level") or "I").upper(), 1) >= min_rank:
+                d["damages"] = conservation_service.get_damages_for_image(d["file_path"])
+                items.append(d)
+
+    if not items:
+        raise HTTPException(status_code=404, detail="Keine passenden Objekte für das Restaurierungs-Dossier gefunden.")
+
+    pdf_bytes = pdf_export_service.generate_conservation_dossier_pdf(items)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="Restaurierungs_Dossier_DIN_EN_16095.pdf"'},
+    )
+
+
+@router.get("/intelligence/studios")
+def list_photo_studios(curator: Optional[User] = Depends(require_curator)):
+    """Listet alle Einträge im lokalen Fotoatelier- & Stempel-Lexikon."""
+    from app.services.metadata_db import metadata_db
+    studios = metadata_db.list_photo_studios()
+    return {"status": "success", "count": len(studios), "studios": studios}
+
+
+@router.post("/intelligence/studios")
+def upsert_photo_studio(
+    req: PhotoStudioRequest,
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Legt einen neuen Atelier-Eintrag zur automatischen Stempel-Datierung an oder aktualisiert ihn."""
+    from app.services.metadata_db import metadata_db
+    studio = metadata_db.upsert_photo_studio(
+        name=req.name,
+        city=req.city,
+        address=req.address,
+        active_from=req.active_from,
+        active_to=req.active_to,
+        patterns=req.patterns,
+        notes=req.notes,
+    )
+    return {"status": "success", "studio": studio}
+
+
+@router.get("/intelligence/analyze")
+def analyze_image_archive_intelligence(
+    path: str = Query(..., description="Dateipfad des Archivbildes"),
+    curator: Optional[User] = Depends(require_curator),
+):
+    """Prüft Studio-Stempel-Datierung, klerikale Amtszeiten und Kirchenjahr-Ereignisse."""
+    from app.core.security import validate_safe_image_path
+    from app.services.archive_intelligence_service import analyze_image_intelligence
+
+    safe = validate_safe_image_path(path)
+    return {"status": "success", **analyze_image_intelligence(str(safe.resolve()))}
+
 
 

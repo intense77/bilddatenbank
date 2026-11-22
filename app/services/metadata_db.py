@@ -346,10 +346,26 @@ class MetadataDatabase:
                 """)
                 conn.execute("CREATE INDEX IF NOT EXISTS idx_person_bio_name ON person_biographies(canonical_name);")
 
+                # Historisches Fotoatelier- & Stempel-Lexikon (Auto-Datierung)
+                conn.execute("""
+                    CREATE TABLE IF NOT EXISTS photo_studios (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        name TEXT NOT NULL UNIQUE,
+                        city TEXT,
+                        address TEXT,
+                        active_from INTEGER,
+                        active_to INTEGER,
+                        patterns TEXT,
+                        notes TEXT,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    );
+                """)
+
                 conn.commit()
             self._seed_default_users()
             self._seed_gnd_authorities()
             self._seed_parish_gazetteer()
+            self._seed_photo_studios()
             logger.info("SQLite-Archivdatenbank erfolgreich initialisiert (WAL-Modus aktiv): %s", self.db_path)
         except Exception as e:
             logger.error("Fehler beim Initialisieren der SQLite-Datenbank: %s", e)
@@ -1362,6 +1378,36 @@ class MetadataDatabase:
             logger.error("Fehler beim Speichern von ocr_text für %s: %s", file_path, e)
             return False
 
+    def get_paths_missing_ocr(self, only_verso: bool = False, limit: int = 200) -> List[str]:
+        """Liefert Dateipfade aus metadata, für die noch kein OCR-Text gespeichert ist."""
+        try:
+            with self._get_connection() as conn:
+                if only_verso:
+                    rows = conn.execute(
+                        """
+                        SELECT file_path FROM metadata
+                        WHERE (ocr_text IS NULL OR TRIM(ocr_text) = '')
+                          AND LOWER(COALESCE(sheet_role, '')) = 'verso'
+                        ORDER BY updated_at DESC
+                        LIMIT ?;
+                        """,
+                        (limit,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT file_path FROM metadata
+                        WHERE (ocr_text IS NULL OR TRIM(ocr_text) = '')
+                        ORDER BY updated_at DESC
+                        LIMIT ?;
+                        """,
+                        (limit,),
+                    ).fetchall()
+                return [str(r["file_path"]) for r in rows if r["file_path"]]
+        except Exception as e:
+            logger.debug("Fehler bei get_paths_missing_ocr: %s", e)
+            return []
+
     def get_ocr_text(self, file_path: str) -> Optional[str]:
         """Liest den gespeicherten OCR-Text für eine Datei aus SQLite."""
         try:
@@ -2184,6 +2230,36 @@ class MetadataDatabase:
         except Exception as e:
             logger.debug("Fehler bei cleanup_expired_sessions: %s", e)
             return 0
+
+    def find_by_sha256(self, sha256: str) -> Optional[Dict[str, Any]]:
+        """Sucht einen bereits indexierten Datensatz anhand seiner SHA-256-Prüfsumme (Dubletten-Erkennung)."""
+        if not sha256:
+            return None
+        try:
+            with self._get_connection() as conn:
+                row = conn.execute(
+                    "SELECT file_path, file_name, signature, title FROM metadata WHERE sha256 = ? LIMIT 1;",
+                    (sha256,),
+                ).fetchone()
+                return dict(row) if row else None
+        except Exception as e:
+            logger.debug("Fehler bei find_by_sha256: %s", e)
+            return None
+
+    def run_maintenance(self) -> Dict[str, Any]:
+        """Bereinigt abgelaufene Sitzungen und führt einen SQLite-WAL-Checkpoint aus."""
+        cleaned_sessions = self.cleanup_expired_sessions()
+        wal_checkpointed = False
+        try:
+            with self._get_connection() as conn:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                wal_checkpointed = True
+        except Exception as e:
+            logger.debug("WAL-Checkpoint übersprungen: %s", e)
+        return {
+            "cleaned_sessions": cleaned_sessions,
+            "wal_checkpointed": wal_checkpointed,
+        }
 
     # =========================================================================
     # Gemeinsame Normdatei (GND) & Iconclass-Fachontologie (Offline-First)
@@ -3296,6 +3372,176 @@ class MetadataDatabase:
         except Exception as e:
             logger.error("Fehler beim Lesen aller Personen-Biografien: %s", e)
             return []
+
+    def find_biographies_by_names(self, names: List[str]) -> List[Dict[str, Any]]:
+        """Sucht passende Personen-Biografien anhand bekannter Namen."""
+        clean_names = [n.strip().lower() for n in names if n and n.strip()]
+        if not clean_names:
+            return []
+        all_bios = self.get_all_person_biographies()
+        return [
+            b for b in all_bios
+            if (b.get("canonical_name") or "").strip().lower() in clean_names
+        ]
+
+    # =========================================================================
+    # KDG-Schutzfristen-Ampel & Historisches Fotoatelier-Lexikon (Phase 4)
+    # =========================================================================
+
+    def _seed_photo_studios(self) -> None:
+        """Initialisiert Referenzbeispiele historischer Fotoateliers für Auto-Datierung."""
+        defaults = [
+            ("Atelier Foto-Meyer", "Augsburg", "Maximilianstraße 12", 1898, 1938, '["Fotoatelier Meyer", "Atelier Meyer", "Photo-Meyer"]', "Hofphotograph, Kabinettfotos"),
+            ("Photo-Haus Weber & Co.", "München", "Brienner Straße 8", 1920, 1962, '["Weber & Co", "Photohaus Weber"]', "Kirchen- und Ereignisfotografie"),
+            ("Atelier St. Georg", "Regensburg", "Domplatz 3", 1905, 1954, '["Atelier St. Georg", "Photo St. Georg"]', "Klerikale Porträts & Primizkarten"),
+        ]
+        try:
+            with self._get_connection() as conn:
+                cnt = conn.execute("SELECT COUNT(*) FROM photo_studios;").fetchone()[0]
+                if cnt == 0:
+                    conn.executemany(
+                        """
+                        INSERT INTO photo_studios (name, city, address, active_from, active_to, patterns, notes)
+                        VALUES (?, ?, ?, ?, ?, ?, ?);
+                        """,
+                        defaults,
+                    )
+                    conn.commit()
+        except Exception as e:
+            logger.debug("Fehler beim Seeding von photo_studios: %s", e)
+
+    def list_photo_studios(self) -> List[Dict[str, Any]]:
+        """Listet alle hinterlegten historischen Fotoateliers auf."""
+        try:
+            with self._get_connection() as conn:
+                rows = conn.execute("SELECT * FROM photo_studios ORDER BY active_from ASC, name ASC;").fetchall()
+                return [dict(r) for r in rows]
+        except Exception as e:
+            logger.debug("Fehler bei list_photo_studios: %s", e)
+            return []
+
+    def upsert_photo_studio(
+        self,
+        name: str,
+        city: Optional[str] = None,
+        address: Optional[str] = None,
+        active_from: Optional[int] = None,
+        active_to: Optional[int] = None,
+        patterns: Optional[List[str]] = None,
+        notes: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Speichert oder aktualisiert einen Eintrag im Fotoatelier-Lexikon."""
+        pat_json = json.dumps(patterns or [], ensure_ascii=False)
+        with self._get_connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO photo_studios (name, city, address, active_from, active_to, patterns, notes)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(name) DO UPDATE SET
+                    city = excluded.city,
+                    address = excluded.address,
+                    active_from = excluded.active_from,
+                    active_to = excluded.active_to,
+                    patterns = excluded.patterns,
+                    notes = excluded.notes;
+                """,
+                (name.strip(), city, address, active_from, active_to, pat_json, notes),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM photo_studios WHERE name = ?;", (name.strip(),)).fetchone()
+            return dict(row) if row else {"name": name.strip()}
+
+    def get_expiring_protections(self, within_days: int = 90) -> Dict[str, Any]:
+        """
+        Liefert eine KDG-Schutzfristen-Ampel für gesperrte Dokumente, Cluster und berechnete
+        gesetzliche Schutzfristen (10 Jahre nach Tod / 100 Jahre nach Geburt).
+        """
+        from datetime import date, timedelta
+
+        today = date.today()
+        soon_cutoff = today + timedelta(days=max(1, within_days))
+        expired: List[Dict[str, Any]] = []
+        expiring_soon: List[Dict[str, Any]] = []
+        active: List[Dict[str, Any]] = []
+
+        def _classify(entry: Dict[str, Any], embargo_str: Optional[str]) -> None:
+            if embargo_str:
+                try:
+                    emb_date = date.fromisoformat(str(embargo_str)[:10])
+                    entry["embargo_date"] = emb_date.isoformat()
+                    if emb_date <= today:
+                        entry["light"] = "green"
+                        expired.append(entry)
+                    elif emb_date <= soon_cutoff:
+                        entry["light"] = "yellow"
+                        expiring_soon.append(entry)
+                    else:
+                        entry["light"] = "red"
+                        active.append(entry)
+                    return
+                except Exception:
+                    pass
+            entry["light"] = "red"
+            active.append(entry)
+
+        try:
+            with self._get_connection() as conn:
+                item_rows = conn.execute(
+                    """
+                    SELECT file_path, file_name, title, signature, is_blocked, embargo_until, protection_reason
+                    FROM metadata
+                    WHERE is_blocked = 1 OR (embargo_until IS NOT NULL AND TRIM(embargo_until) != '');
+                    """
+                ).fetchall()
+                for r in item_rows:
+                    _classify({
+                        "target_type": "item",
+                        "target_id": r["file_path"],
+                        "label": r["title"] or r["file_name"] or r["file_path"],
+                        "signature": r["signature"],
+                        "reason": r["protection_reason"],
+                    }, r["embargo_until"])
+
+                cluster_rows = conn.execute(
+                    """
+                    SELECT c.id, c.name, c.is_blocked, c.embargo_until, c.protection_reason,
+                           b.birth_year, b.death_year
+                    FROM clusters c
+                    LEFT JOIN person_biographies b ON b.cluster_id = c.id
+                    WHERE c.is_blocked = 1
+                       OR (c.embargo_until IS NOT NULL AND TRIM(c.embargo_until) != '')
+                       OR b.death_year IS NOT NULL
+                       OR b.birth_year IS NOT NULL;
+                    """
+                ).fetchall()
+                for r in cluster_rows:
+                    emb = r["embargo_until"]
+                    if not emb:
+                        if r["death_year"]:
+                            emb = f"{int(r['death_year']) + 10}-12-31"
+                        elif r["birth_year"]:
+                            emb = f"{int(r['birth_year']) + 100}-12-31"
+                    if r["is_blocked"] or emb:
+                        _classify({
+                            "target_type": "cluster",
+                            "target_id": r["id"],
+                            "label": r["name"] or r["id"],
+                            "reason": r["protection_reason"] or "Gesetzliche Schutzfrist (Biografie)",
+                        }, emb)
+        except Exception as e:
+            logger.error("Fehler bei get_expiring_protections: %s", e)
+
+        return {
+            "within_days": within_days,
+            "expired": expired,
+            "expiring_soon": expiring_soon,
+            "active": active,
+            "summary": {
+                "expired_count": len(expired),
+                "expiring_soon_count": len(expiring_soon),
+                "active_count": len(active),
+            },
+        }
 
 
 metadata_db = MetadataDatabase()

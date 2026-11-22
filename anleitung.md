@@ -288,6 +288,11 @@ Klick auf ein beliebiges Bild öffnet die vergrößerte Detailansicht:
 * **Schutzfristen, Sperrvermerke & Embargo (KDG § 29 / KAO):**
   * Bilder und Gesichts-Cluster können mit Sperrvermerken und Embargodaten versehen werden (`POST /images/protection` bzw. `POST /faces/clusters/{id}/protection`).
   * Für Lesesaal-Gäste (`viewer`) werden gesperrte oder noch unter Schutzfrist stehende Bestände in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt sowie Exporten ausgefiltert; direkte Zugriffe über Bildabruf, IIIF oder PREMIS werden mit **HTTP 403 Forbidden** blockiert. Archivare und Administratoren behalten Lese- und Kuratierungszugriff.
+  * **KDG-Schutzfristen-Ampel (`GET /api/archive/kdg/protection-traffic-light`):** Listet bereits abgelaufene sowie in Kürze endende Sperrfristen (inklusive gesetzlicher Fristen aus Geburts-/Sterbejahr) übersichtlich für Kuratoren auf.
+* **Erweiterte Archiv-Intelligenz & Restaurierungs-Dossier:**
+  * **Volltext-Snippets & Stapel-OCR:** Treffer in OCR-Texten oder Rückseiten-Notizen werden direkt als Textausschnitt auf den Ergebniskarten angezeigt; fehlende Rückseiten-OCR kann asynchron per `POST /api/archive/ocr/batch` nachgeholt werden.
+  * **Fotoatelier-Lexikon & Plausibilitätsprüfung (`GET /api/archive/intelligence/analyze`):** Gleicht Atelierstempel gegen historische Wirkungszeiträume ab und prüft Bilddatierungen gegen Lebensdaten, Priester-/Bischofsweihe sowie Kirchenjahr-Ereignisse.
+  * **DIN-EN-16095-Restaurierungs-Dossier (`GET /api/archive/conservation/dossier/pdf`):** Exportiert druckfähige PDF-Zustandsberichte inklusive eingezeichneter Schadensmarkierungen und Fixity-Nachweis.
 * **Biometrie-Löschung (Purge nach KDG § 23):**
   * Über `POST /faces/clusters/{id}/purge-biometrics` können alle biometrischen Vektoren und Bounding-Boxes einer Person unwiderruflich gelöscht werden, während die historischen Bildmaster als denkmalpflegerisches Kulturgut erhalten bleiben.
 * **Revisionssicheres De-Accessioning & Audit-Export:**

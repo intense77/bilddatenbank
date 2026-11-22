@@ -696,3 +696,25 @@ Dieses Dokument erfasst die geplanten Weiterentwicklungen für das historische B
     * Lokaler Download & Rotation von Qdrant-`.snapshot`-Archiven sowie optionaler `BackupScheduler` (`BACKUP_AUTO_ENABLED`).
     * Interaktives Aufziehen von Schadens-Bounding-Boxes auf `#damage-draw-layer` und Bereinigung von 715 duplizierten Legacy-Zeilen in `static/app.js`.
 
+---
+
+## 35. Ausbau-Roadmap: Betrieb, Datenschutz & Archiv-Intelligenz (Phasen 1–4, Nov 2026)
+* **Phase 1 – Ressourcen- & Betriebshärtung:**
+  - [x] IIIF-Tile-Cache-Größenlimit (`MAX_IIIF_CACHE_MB`) & LRU-Pruning in `iiif_service.py` + `/api/system/iiif-cache/stats` & `/prune`.
+  - [x] Chunk-Streaming-Upload mit `MAX_UPLOAD_FILE_MB`, SHA-256-Dublettencheck (`find_by_sha256`) und Auslagerung in den isolierten `indexing_worker`.
+  - [x] Disk-Space-Monitoring (`check_disk_space`), SQLite-Backup-Integritätsprüfung (`PRAGMA integrity_check`) & Startup-Wartung (`run_maintenance`).
+  - [x] Login-Rate-Limiting (`HTTP 429` mit `Retry-After`), konfigurierbares `AUTH_COOKIE_SECURE` und Startup-Sicherheitswarnung bei Standard-Credentials.
+* **Phase 2 – Datenschutz-Feinschliff & Backup-Restore:**
+  - [x] Gezieltes Löschen gecachter Gesichts-Crops (`delete_face_crop_cache`) bei KDG-§-23-`purge-biometrics`.
+  - [x] Kontrollierter Restore-Workflow für SQLite-Backups und Qdrant-`.snapshot`-Archive (`POST /api/system/backups/restore`).
+  - [x] Automatischer Lesesaal-Kiosk-Reset (`resetLightboxLocalState` + `initViewerKioskReset`) bei Abmeldung und Inaktivität.
+* **Phase 3 – Recherche- & Erschließungskomfort:**
+  - [x] Asynchrone Hintergrund-Stapel-OCR (`POST /api/archive/ocr/batch` & `/status`).
+  - [x] Volltext-Treffer-Snippets (KWIC) aus `verso_notes`, `ocr_text` und `description` in Suche & Ergebniskarten.
+  - [x] Optionales ML-Idle-Unloading im API-Prozess (`ML_IDLE_UNLOAD_SECONDS` & `POST /api/system/ml/unload`).
+* **Phase 4 – Alleinstellungsmerkmale für kirchliche & historische Archive:**
+  - [x] Proaktive KDG-Schutzfristen-Ampel (`GET /api/archive/kdg/protection-traffic-light`).
+  - [x] Virtuelles Lesesaal-Wasserzeichen (`VIEWER_WATERMARK_ENABLED`, `apply_viewer_watermark`).
+  - [x] Druckfähiges DIN-EN-16095-Restaurierungs-Dossier (PDF) inklusive Schadensmarkierungen (`GET /api/archive/conservation/dossier/pdf`).
+  - [x] Historisches Fotoatelier- & Stempel-Lexikon (`photo_studios`) sowie Amtszeiten- & Kirchenjahr-Plausibilitätsprüfung (`archive_intelligence_service.py`).
+

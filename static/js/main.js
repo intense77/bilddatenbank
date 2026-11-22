@@ -31,6 +31,7 @@ import {
 import {
   lightboxItems,
   loadLightboxState,
+  resetLightboxLocalState,
   saveLightboxState,
   updateLightboxBadge,
   isItemInLightbox,
@@ -109,7 +110,8 @@ import {
   closeAuthModal,
   handleAuthFormSubmit,
   handleLogoutClick,
-  fillQuickAuth
+  fillQuickAuth,
+  initViewerKioskReset
 } from './auth.js';
 
 import {
@@ -186,6 +188,7 @@ Object.defineProperty(window, 'lightboxItems', {
   configurable: true,
 });
 window.loadLightboxState = loadLightboxState;
+window.resetLightboxLocalState = resetLightboxLocalState;
 window.saveLightboxState = saveLightboxState;
 window.updateLightboxBadge = updateLightboxBadge;
 window.isItemInLightbox = isItemInLightbox;
@@ -294,11 +297,13 @@ window.openActiveClusterLifeline = function() {
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', () => {
     fetchCurrentUser();
+    initViewerKioskReset();
     initParishGazetteer();
     initConservationTypes();
   });
 } else {
   fetchCurrentUser();
+  initViewerKioskReset();
   initParishGazetteer();
   initConservationTypes();
 }

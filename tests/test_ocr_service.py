@@ -313,3 +313,37 @@ def test_latin_profile_and_user_words(auth_headers):
     assert data["success"] is True
     assert data["profile_used"] == "latin"
 
+
+@pytest.mark.skipif(not ocr_service.is_available(), reason="Tesseract OCR binary not installed")
+def test_batch_ocr_endpoint_and_status(temp_ocr_dir, auth_headers):
+    """Prüft die asynchrone Stapel-OCR (/api/archive/ocr/batch & /status)."""
+    import time
+    from unittest.mock import patch
+
+    img_path = (Path(temp_ocr_dir) / "batch_verso_v.jpg").resolve()
+    create_test_text_image(img_path, "FRONLEICHNAM 1938")
+
+    client = TestClient(app)
+    with patch.object(metadata_db, "get_paths_missing_ocr", return_value=[str(img_path)]), \
+         patch.object(metadata_db, "save_ocr_text", return_value=True) as mock_save:
+        resp = client.post(
+            "/api/archive/ocr/batch",
+            json={"only_verso": True, "profile": "printed", "limit": 10},
+            headers=auth_headers["curator"],
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["status"] == "started"
+        assert data["total"] == 1
+
+        # Kurz warten bis Hintergrund-Thread fertig ist
+        for _ in range(50):
+            st = client.get("/api/archive/ocr/batch/status", headers=auth_headers["curator"]).json()
+            if not st["is_running"]:
+                break
+            time.sleep(0.1)
+
+        assert st["processed"] == 1
+        assert st["succeeded"] == 1
+        assert mock_save.called
+

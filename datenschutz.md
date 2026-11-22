@@ -78,11 +78,11 @@ Sollten auf Fotografien lebende Personen abgebildet sein, stehen diesen die gese
 4. **Recht auf Einschränkung der Verarbeitung (§ 20 KDG):**
    * Gezielter Ausschluss bestimmter Sammlungen oder Ordner von der Gesichtserkennung über `--skip-faces`.
 5. **Widerspruchsrecht & Biometrie-Bereinigung (§ 23 KDG / Art. 21 DSGVO):**
-   * Betroffene Personen können der biometrischen Erfassung widersprechen. Über den Endpunkt `POST /api/faces/clusters/{cluster_id}/purge-biometrics` werden sämtliche Gesichtsvektoren dieser Person aus Qdrant gelöscht (`face_count = 0`), während das historische Digitalisat zur Erfüllung des kirchlichen Dokumentationsauftrags erhalten bleibt.
+   * Betroffene Personen können der biometrischen Erfassung widersprechen. Über den Endpunkt `POST /api/faces/clusters/{cluster_id}/purge-biometrics` werden sämtliche Gesichtsvektoren dieser Person aus Qdrant gelöscht (`face_count = 0`) sowie zugehörige gecachte Gesichts-Crops in `.cache/thumbnails/` gezielt entfernt, während das historische Digitalisat zur Erfüllung des kirchlichen Dokumentationsauftrags erhalten bleibt.
 6. **Schutzfristen & Sperrvermerke für lebende Personen (§ 29 KDG):**
-   * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt).
-   * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt und Exporten ausgefiltert; direkte Zugriffe auf Scans, biometrische Vorschaubilder, IIIF-Endpunkte und PREMIS-Exporte werden strikt mit HTTP 403 Forbidden blockiert.
-   * Das Web-Frontend arbeitet vollständig offline (inklusive lokaler Koordinaten-Kopie statt externer Karten-Links) und verbirgt Demo-Schnell-Logins im Produktivbetrieb (`AUTH_DEMO_MODE=false`).
+   * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt). Eine integrierte **KDG-Schutzfristen-Ampel** (`GET /api/archive/kdg/protection-traffic-light`) überwacht ablaufende Fristen proaktiv.
+   * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt und Exporten ausgefiltert; direkte Zugriffe auf Scans, biometrische Vorschaubilder, IIIF-Endpunkte und PREMIS-Exporte werden strikt mit HTTP 403 Forbidden blockiert. Optional lassen sich Lesesaal-Abrufe rein virtuell mit einem Archiv-Wasserzeichen versehen (`VIEWER_WATERMARK_ENABLED`).
+   * Das Web-Frontend arbeitet vollständig offline (inklusive lokaler Koordinaten-Kopie statt externer Karten-Links), verbirgt Demo-Schnell-Logins im Produktivbetrieb (`AUTH_DEMO_MODE=false`) und setzt im Lesesaal-Modus den lokalen Browser-Leuchttisch bei Abmeldung sowie nach Inaktivität automatisch zurück (Kiosk-Reset).
 
 ---
 

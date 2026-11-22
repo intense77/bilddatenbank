@@ -60,8 +60,11 @@ def toggle_face_recognition(
 @router.get("/health")
 def health_check(qdrant: QdrantService = Depends(get_qdrant_service)):
     """Prüft die Erreichbarkeit von Qdrant und gibt Statusinformationen zurück."""
+    from app.services.backup_service import backup_service
+
     is_qdrant_healthy = qdrant.check_health()
-    status_str = "healthy" if is_qdrant_healthy else "degraded"
+    disk_info = backup_service.check_disk_space(Path("."))
+    status_str = "healthy" if (is_qdrant_healthy and not disk_info["low_disk_space"]) else "degraded"
 
     from app.core.system_profile import current_hardware_profile
 
@@ -73,6 +76,7 @@ def health_check(qdrant: QdrantService = Depends(get_qdrant_service)):
         "face_recognition_enabled": settings.ENABLE_FACE_RECOGNITION,
         "version": settings.VERSION,
         "hardware_profile": current_hardware_profile.to_dict(),
+        "disk": disk_info,
     }
 
 
@@ -125,6 +129,24 @@ def prune_thumbnail_cache(
     return thumbnail_service.prune_lru(target_mb=target_mb, force=force)
 
 
+@router.get("/iiif-cache/stats")
+def get_iiif_cache_stats():
+    """Liefert Metriken zur Speichernutzung des lokalen IIIF-Tile-Caches."""
+    from app.services.iiif_service import iiif_service
+    return iiif_service.get_cache_stats()
+
+
+@router.post("/iiif-cache/prune")
+def prune_iiif_cache(
+    target_mb: Optional[int] = Query(None, description="Zielgröße in MB (Standard: 80% des Limits)"),
+    force: bool = Query(False, description="Erzwingt Bereinigung auch unterhalb des Limits"),
+    admin: User = Depends(require_admin),
+):
+    """Bereinigt älteste IIIF-Kacheln (LRU), um Festplattenplatz freizugeben."""
+    from app.services.iiif_service import iiif_service
+    return iiif_service.prune_lru(target_mb=target_mb, force=force)
+
+
 # --- Automatisierte Online-Snapshots & Backup-Rotation (Kapitel 29) ---
 
 @router.post("/backup")
@@ -153,5 +175,52 @@ def get_system_backups(
         "status": "success",
         "stats": backup_service.get_backup_stats(),
         "backups": backup_service.list_backups(),
+        "qdrant_snapshots": backup_service.list_qdrant_backups(),
     }
+
+
+class RestoreBackupRequest(BaseModel):
+    backup_type: str = Field(..., description="'sqlite' oder 'qdrant'")
+    filename: str = Field(..., description="Dateiname des lokalen Backups/Snapshots")
+    collection_name: Optional[str] = Field(None, description="Optionale Qdrant-Collection beim Snapshot-Restore")
+
+
+@router.post("/backups/restore")
+def restore_system_backup(
+    request: RestoreBackupRequest,
+    admin: Optional[User] = Depends(require_admin),
+):
+    """Stellt ein verifiziertes SQLite-Backup oder einen lokalen Qdrant-Snapshot wieder her."""
+    from app.services.backup_service import backup_service
+
+    operator = admin.username if admin else "local_admin"
+    btype = request.backup_type.strip().lower()
+    try:
+        if btype == "sqlite":
+            return backup_service.restore_sqlite_backup(request.filename, operator=operator)
+        elif btype == "qdrant":
+            return backup_service.restore_qdrant_snapshot(
+                request.filename,
+                collection_name=request.collection_name,
+                operator=operator,
+            )
+        else:
+            raise HTTPException(status_code=400, detail="Ungültiger backup_type (erwartet 'sqlite' oder 'qdrant').")
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Wiederherstellung fehlgeschlagen: {str(e)}")
+
+
+@router.post("/ml/unload")
+def unload_system_ml_models(
+    admin: Optional[User] = Depends(require_admin),
+):
+    """Entlädt zwischengespeicherte ML-Modelle (OpenCLIP / InsightFace) im API-Prozess sofort."""
+    from app.api.deps import unload_ml_models
+    return unload_ml_models(force=True)
 

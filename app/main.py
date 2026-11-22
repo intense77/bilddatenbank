@@ -53,7 +53,33 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning("Automatischer Backup-Scheduler konnte nicht gestartet werden: %s", e)
 
+    try:
+        from app.services.metadata_db import metadata_db
+        maint = metadata_db.run_maintenance()
+        if maint.get("cleaned_sessions", 0) > 0:
+            logger.info("Startup-Wartung: %d abgelaufene Sessions bereinigt.", maint["cleaned_sessions"])
+    except Exception as e:
+        logger.debug("SQLite-Startup-Wartung übersprungen: %s", e)
+
+    if settings.AUTH_ENABLED:
+        if settings.AUTH_SECRET_KEY == "historisches-archiv-geheimer-schluessel-2026":
+            logger.warning("SICHERHEITSHINWEIS: Standard-AUTH_SECRET_KEY ist aktiv. Bitte in .env für Produktivbetrieb ändern.")
+        if settings.AUTH_DEFAULT_ADMIN_PASSWORD == "archivadmin2026":
+            logger.warning("SICHERHEITSHINWEIS: Standard-Admin-Passwort ist in Konfiguration hinterlegt. Bitte in .env und Benutzerverwaltung ändern.")
+
+    if getattr(settings, "ML_IDLE_UNLOAD_SECONDS", 0) > 0:
+        try:
+            from app.api.deps import start_ml_idle_monitor
+            start_ml_idle_monitor()
+        except Exception as e:
+            logger.debug("ML-Idle-Monitor konnte nicht gestartet werden: %s", e)
+
     yield
+    try:
+        from app.api.deps import stop_ml_idle_monitor
+        stop_ml_idle_monitor()
+    except Exception:
+        pass
     try:
         from app.services.fixity_service import fixity_service
         fixity_service.stop_heartbeat_scheduler()

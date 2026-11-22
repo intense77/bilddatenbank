@@ -78,6 +78,18 @@ class Settings(BaseSettings):
         default=5000,
         description="Maximale Größe des Thumbnail-Caches in Megabyte (Standard: 5.000 MB = 5 GB). Bei Überschreitung greift automatische LRU-Bereinigung."
     )
+    MAX_IIIF_CACHE_MB: int = Field(
+        default=5000,
+        description="Maximale Größe des IIIF-Tile-Caches in Megabyte (Standard: 5.000 MB = 5 GB). Bei Überschreitung greift automatische LRU-Bereinigung."
+    )
+    MAX_UPLOAD_FILE_MB: int = Field(
+        default=250,
+        description="Maximale Dateigröße pro Upload-Datei in Megabyte (Schutz vor RAM-/Disk-Erschöpfung)."
+    )
+    MIN_FREE_DISK_MB: int = Field(
+        default=512,
+        description="Mindestens erforderlicher freier Speicherplatz in MB für Backups und Health-Warnungen."
+    )
 
     # Schutz archivischer Masterdateien (WORM-Prinzip / "Never touch the master!")
     ARCHIVE_READ_ONLY_MASTERS: bool = Field(
@@ -108,6 +120,10 @@ class Settings(BaseSettings):
         default=24,
         description="Intervall für automatische System-Backups in Stunden (Standard: 24h)."
     )
+    ML_IDLE_UNLOAD_SECONDS: int = Field(
+        default=0,
+        description="Entlädt ML-Modelle (OpenCLIP/InsightFace) im API-Prozess nach X Sekunden Inaktivität (0 = deaktiviert)."
+    )
 
     # Server-Binding & Netzwerksicherheit (127.0.0.1 schützt vor unberechtigtem LAN-Zugriff)
     SERVER_HOST: str = Field(default="127.0.0.1", description="Netzwerk-Binding (127.0.0.1 für lokale Datensicherheit, 0.0.0.0 für LAN)")
@@ -127,6 +143,26 @@ class Settings(BaseSettings):
     AUTH_DEMO_MODE: bool = Field(
         default=False,
         description="Blendet im Login-Modal Schnell-Login-Buttons für Test-/Schulungszwecke ein.",
+    )
+    AUTH_COOKIE_SECURE: bool = Field(
+        default=False,
+        description="Setzt das Secure-Flag am Session-Cookie (im HTTPS-Reverse-Proxy-Betrieb auf True setzen)."
+    )
+    AUTH_LOGIN_MAX_ATTEMPTS: int = Field(
+        default=5,
+        description="Maximale fehlgeschlagene Login-Versuche im Zeitfenster vor temporärer Sperre (HTTP 429)."
+    )
+    AUTH_LOGIN_LOCKOUT_SECONDS: int = Field(
+        default=60,
+        description="Sperrzeit in Sekunden nach Überschreitung der maximalen fehlgeschlagenen Login-Versuche."
+    )
+    VIEWER_WATERMARK_ENABLED: bool = Field(
+        default=False,
+        description="Versieht im Lesesaal-Modus (viewer) ausgelieferte Bilder optional virtuell mit einem Archiv-Wasserzeichen."
+    )
+    VIEWER_WATERMARK_TEXT: str = Field(
+        default="Diözesanarchiv – Nur für Forschungszwecke",
+        description="Text für virtuelle Lesesaal-Wasserzeichen."
     )
     AUTH_DEFAULT_ADMIN_USER: str = Field(default="admin", description="Standard-Admin-Benutzername")
     AUTH_DEFAULT_ADMIN_PASSWORD: str = Field(default="archivadmin2026", description="Standard-Admin-Passwort für Initial-Seeding")

@@ -32,9 +32,115 @@ IIIF_CACHE_DIR = Path(".cache/iiif_tiles")
 
 
 class IIIFService:
-    def __init__(self, cache_dir: Path = IIIF_CACHE_DIR):
+    def __init__(self, cache_dir: Path = IIIF_CACHE_DIR, max_cache_mb: Optional[int] = None):
         self.cache_dir = cache_dir
+        self.max_cache_mb = max_cache_mb if max_cache_mb is not None else getattr(settings, "MAX_IIIF_CACHE_MB", 5000)
+        self._write_count = 0
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def _touch_file(self, file_path: Path) -> None:
+        """Aktualisiert mtime für echtes LRU-Tracking bei Cache-Hits."""
+        try:
+            os.utime(file_path, None)
+        except Exception:
+            pass
+
+    def _record_write_and_maybe_prune(self) -> None:
+        """Prüft periodisch (alle 100 Kachel-Schreibvorgänge) das Cache-Limit."""
+        self._write_count += 1
+        if self._write_count % 100 == 0:
+            try:
+                self.prune_lru()
+            except Exception as e:
+                logger.debug("Automatische IIIF-LRU-Bereinigung fehlgeschlagen: %s", e)
+
+    def get_cache_stats(self) -> Dict[str, Any]:
+        """Liefert Metriken zum aktuellen Füllstand des IIIF-Tile-Caches."""
+        total_files = 0
+        total_bytes = 0
+        try:
+            for item in self.cache_dir.rglob("*"):
+                if item.is_file() and not ".tmp_" in item.name:
+                    total_files += 1
+                    total_bytes += item.stat().st_size
+        except Exception as e:
+            logger.debug("Fehler beim Ermitteln der IIIF-Cache-Statistik: %s", e)
+
+        total_mb = round(total_bytes / (1024 * 1024), 2)
+        max_mb = self.max_cache_mb
+        usage_pct = round((total_mb / max_mb) * 100, 1) if max_mb > 0 else 0.0
+        return {
+            "cache_dir": str(self.cache_dir.resolve()),
+            "total_files": total_files,
+            "total_bytes": total_bytes,
+            "total_mb": total_mb,
+            "max_cache_mb": max_mb,
+            "usage_percent": usage_pct,
+            "limit_exceeded": max_mb > 0 and total_mb > max_mb,
+        }
+
+    def prune_lru(self, target_mb: Optional[int] = None, force: bool = False) -> Dict[str, Any]:
+        """Bereinigt älteste IIIF-Kacheln (LRU), falls das konfigurierte Größenlimit überschritten ist."""
+        stats = self.get_cache_stats()
+        current_mb = stats["total_mb"]
+        max_mb = self.max_cache_mb
+
+        if not force and (max_mb <= 0 or current_mb <= max_mb):
+            return {
+                "status": "ok",
+                "pruned_count": 0,
+                "freed_mb": 0.0,
+                "current_mb": current_mb,
+                "max_cache_mb": max_mb,
+            }
+
+        effective_target_mb = target_mb if target_mb is not None else max_mb * 0.8
+        target_bytes = int(max(0, effective_target_mb) * 1024 * 1024)
+
+        file_entries = []
+        try:
+            for item in self.cache_dir.rglob("*"):
+                if item.is_file() and ".tmp_" not in item.name:
+                    try:
+                        st = item.stat()
+                        file_entries.append((item, st.st_mtime, st.st_size))
+                    except (OSError, FileNotFoundError):
+                        continue
+        except Exception:
+            pass
+
+        # Älteste Zugriffe/Schreibvorgänge zuerst löschen
+        file_entries.sort(key=lambda x: x[1])
+        total_bytes = sum(x[2] for x in file_entries)
+        pruned_count = 0
+        freed_bytes = 0
+
+        for file_path, _, size in file_entries:
+            if total_bytes <= target_bytes:
+                break
+            try:
+                file_path.unlink()
+                total_bytes -= size
+                freed_bytes += size
+                pruned_count += 1
+            except (OSError, FileNotFoundError):
+                continue
+
+        # Leere Shard-Unterordner entfernen
+        try:
+            for sub in self.cache_dir.iterdir():
+                if sub.is_dir() and not any(sub.iterdir()):
+                    sub.rmdir()
+        except Exception:
+            pass
+
+        return {
+            "status": "pruned",
+            "pruned_count": pruned_count,
+            "freed_mb": round(freed_bytes / (1024 * 1024), 2),
+            "current_mb": round(total_bytes / (1024 * 1024), 2),
+            "max_cache_mb": max_mb,
+        }
 
     def encode_identifier(self, file_path: Union[str, Path]) -> str:
         """Kodiert einen Dateipfad in einen URL-sicheren IIIF-Identifier (Base64url)."""
@@ -193,6 +299,7 @@ class IIIFService:
 
         if cache_file.is_file():
             try:
+                self._touch_file(cache_file)
                 return cache_file.read_bytes(), media_type
             except Exception as e:
                 logger.debug("Cache-Read miss für %s: %s", cache_file, e)
@@ -237,6 +344,7 @@ class IIIFService:
                 tmp_file = sub_dir / f"{cache_key}.tmp_{os.getpid()}"
                 tmp_file.write_bytes(tile_bytes)
                 tmp_file.replace(cache_file)
+                self._record_write_and_maybe_prune()
             except Exception as cache_err:
                 logger.debug("Fehler beim Cachen der IIIF-Kachel: %s", cache_err)
 

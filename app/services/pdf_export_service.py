@@ -271,5 +271,110 @@ class PdfExportService:
         pages[0].save(out_buf, format="PDF", resolution=150.0, save_all=True, append_images=pages[1:])
         return out_buf.getvalue()
 
+    def generate_conservation_dossier_pdf(
+        self,
+        items: List[Dict[str, Any]],
+        archive_name: str = "Historisches Bildarchiv",
+    ) -> bytes:
+        """
+        Erstellt ein druckfähiges DIN-A4-Restaurierungsdossier (DIN EN 16095 / ICOM-CC)
+        inklusive eingezeichneter Schadens-Bounding-Boxes, Erhaltungsstufe und Fixity-Status.
+        """
+        if not items:
+            raise ValueError("Keine Konservierungsdatensätze für Dossier übergeben.")
+
+        pages: List[Image.Image] = []
+        total_pages = len(items)
+
+        for idx, item in enumerate(items, start=1):
+            page = Image.new("RGB", (PAGE_WIDTH, PAGE_HEIGHT), "#ffffff")
+            draw = ImageDraw.Draw(page)
+            self._draw_page_header(
+                draw,
+                title=f"{archive_name} — Restaurierungs-Dossier (DIN EN 16095)",
+                subtitle=f"Objekt {idx} von {total_pages}",
+                page_num=idx,
+                total_pages=total_pages,
+            )
+
+            fp = item.get("file_path", "")
+            fname = item.get("file_name") or (Path(fp).name if fp else "Unbekannt")
+            lvl = item.get("preservation_level") or "I"
+            carrier = item.get("carrier_type") or "Unbekannt"
+            damages = item.get("damages") or []
+
+            # Bildvorschau links (mit eingezeichneten Schadensmarkierungen)
+            box_x, box_y, box_w, box_h = 60, 140, 540, 540
+            draw.rectangle([(box_x, box_y), (box_x + box_w, box_y + box_h)], fill="#f8fafc", outline="#cbd5e1", width=2)
+            try:
+                safe_fp = validate_safe_image_path(fp)
+                thumb_bytes = thumbnail_service.get_or_create_thumbnail(safe_fp, max_dim=800)
+                with Image.open(io.BytesIO(thumb_bytes)) as t_raw:
+                    t_img = ImageOps.exif_transpose(t_raw).convert("RGB")
+                    t_img.thumbnail((box_w - 20, box_h - 20), Image.Resampling.LANCZOS)
+                    tw, th = t_img.size
+                    ix = box_x + (box_w - tw) // 2
+                    iy = box_y + (box_h - th) // 2
+                    page.paste(t_img, (ix, iy))
+                    for d in damages:
+                        dw = float(d.get("box_w") or 0)
+                        dh = float(d.get("box_h") or 0)
+                        if dw > 0 and dh > 0:
+                            dx1 = ix + int((float(d.get("box_x") or 0) / 100.0) * tw)
+                            dy1 = iy + int((float(d.get("box_y") or 0) / 100.0) * th)
+                            dx2 = ix + int(((float(d.get("box_x") or 0) + dw) / 100.0) * tw)
+                            dy2 = iy + int(((float(d.get("box_y") or 0) + dh) / 100.0) * th)
+                            draw.rectangle([(dx1, dy1), (dx2, dy2)], outline="#e11d48", width=4)
+            except Exception as exc:
+                logger.debug("Dossier-Vorschau konnte nicht geladen werden (%s): %s", fp, exc)
+                draw.text((box_x + 40, box_y + 250), "[Vorschau nicht verfügbar]", font=self.font_body, fill="#94a3b8")
+
+            # Metadaten rechts
+            rx = 630
+            ry = 145
+            info_rows = [
+                ("Dateiname:", fname[:45]),
+                ("Signatur:", str(item.get("signature") or "—")[:45]),
+                ("Titel:", str(item.get("title") or "—")[:45]),
+                ("Datierung:", str(item.get("date") or "—")[:45]),
+                ("Erhaltungsstufe:", f"Stufe {lvl}"),
+                ("Trägermaterial:", str(carrier)[:45]),
+                ("Fixity-Status:", str(item.get("fixity_status") or "UNCHECKED")),
+                ("SHA-256:", str(item.get("sha256") or "—")[:32] + ("…" if item.get("sha256") else "")),
+            ]
+            for label, val in info_rows:
+                draw.text((rx, ry), label, font=self.font_body_bold, fill="#475569")
+                draw.text((rx + 170, ry), val, font=self.font_body, fill="#0f172a")
+                ry += 36
+
+            # Schadensliste unterhalb
+            cur_y = 720
+            draw.text((60, cur_y), f"Kartierte Schadensmuster ({len(damages)}):", font=self.font_header, fill="#be123c")
+            cur_y += 38
+            if not damages:
+                draw.text((60, cur_y), "Keine physischen Schäden dokumentiert (Objekt stabil).", font=self.font_body, fill="#059669")
+                cur_y += 32
+            else:
+                for d in damages[:12]:
+                    dtype = str(d.get("damage_type") or "Schaden")
+                    sev = str(d.get("severity") or "moderate")
+                    desc = str(d.get("description") or "")[:75]
+                    line = f"• [{sev.upper()}] {dtype}" + (f" — {desc}" if desc else "")
+                    draw.text((70, cur_y), line, font=self.font_body, fill="#1e293b")
+                    cur_y += 28
+
+            notes = item.get("condition_notes")
+            if notes:
+                cur_y += 20
+                draw.text((60, cur_y), "Konservatorische Notizen & Maßnahmen:", font=self.font_body_bold, fill="#334155")
+                cur_y += 28
+                draw.text((60, cur_y), str(notes)[:160], font=self.font_body, fill="#0f172a")
+
+            pages.append(page)
+
+        out_buf = io.BytesIO()
+        pages[0].save(out_buf, format="PDF", resolution=150.0, save_all=True, append_images=pages[1:])
+        return out_buf.getvalue()
+
 
 pdf_export_service = PdfExportService()

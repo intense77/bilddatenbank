@@ -173,6 +173,9 @@ export async function handleLogoutClick() {
   } catch (err) {
     console.debug('Logout request failed:', err);
   }
+  if (window.resetLightboxLocalState) {
+    window.resetLightboxLocalState();
+  }
   currentUser = { username: 'lesesaal_gast', role: 'viewer', display_name: 'Lesesaal-Gast' };
   updateAuthUI();
   showToast('Erfolgreich abgemeldet. Lesesaal-Modus aktiv.', false);
@@ -180,6 +183,29 @@ export async function handleLogoutClick() {
   if (window.loadClusters) {
     window.loadClusters(false);
   }
+}
+
+let _viewerKioskTimer = null;
+const VIEWER_KIOSK_IDLE_MS = 15 * 60 * 1000;
+
+export function initViewerKioskReset() {
+  const scheduleReset = () => {
+    if (_viewerKioskTimer) clearTimeout(_viewerKioskTimer);
+    _viewerKioskTimer = setTimeout(() => {
+      const role = currentUser ? currentUser.role : 'viewer';
+      if (role === 'viewer' && Array.isArray(window.lightboxItems) && window.lightboxItems.length > 0) {
+        if (window.resetLightboxLocalState) {
+          window.resetLightboxLocalState();
+        }
+        showToast('Lesesaal-Sitzung nach Inaktivität aus Datenschutzgründen zurückgesetzt.', false);
+      }
+    }, VIEWER_KIOSK_IDLE_MS);
+  };
+
+  ['click', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach(evt => {
+    window.addEventListener(evt, scheduleReset, { passive: true });
+  });
+  scheduleReset();
 }
 
 export function fillQuickAuth(username, password = '') {

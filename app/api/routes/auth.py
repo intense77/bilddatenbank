@@ -2,8 +2,11 @@
 Authentifizierungs- und Benutzerverwaltungs-Endpunkte (RBAC / KDG § 11).
 """
 
+from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import List, Optional
+import threading
+import time
+from typing import List, Optional, Tuple
 from fastapi import APIRouter, HTTPException, Depends, Response, Request, status
 from app.core.config import settings
 from app.core.auth import (
@@ -25,24 +28,85 @@ from app.services.metadata_db import metadata_db
 router = APIRouter(prefix="/auth", tags=["Authentifizierung & Rollen"])
 
 
+class _LoginRateLimiter:
+    """Thread-sicherer In-Memory-Schutz gegen Brute-Force-Anmeldeversuche."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._failures: dict[Tuple[str, str], list[float]] = defaultdict(list)
+
+    def _prune(self, key: Tuple[str, str], now: float, window: int) -> list[float]:
+        cutoff = now - max(1, window)
+        entries = [ts for ts in self._failures.get(key, []) if ts > cutoff]
+        if entries:
+            self._failures[key] = entries
+        else:
+            self._failures.pop(key, None)
+        return entries
+
+    def check(self, client_ip: str, username: str) -> Optional[int]:
+        max_attempts = getattr(settings, "AUTH_LOGIN_MAX_ATTEMPTS", 5)
+        window = getattr(settings, "AUTH_LOGIN_LOCKOUT_SECONDS", 60)
+        if max_attempts <= 0:
+            return None
+        key = (client_ip, username.strip().lower())
+        now = time.monotonic()
+        with self._lock:
+            entries = self._prune(key, now, window)
+            if len(entries) >= max_attempts:
+                retry_after = int(max(1, window - (now - entries[0])))
+                return retry_after
+        return None
+
+    def record_failure(self, client_ip: str, username: str) -> None:
+        window = getattr(settings, "AUTH_LOGIN_LOCKOUT_SECONDS", 60)
+        key = (client_ip, username.strip().lower())
+        now = time.monotonic()
+        with self._lock:
+            entries = self._prune(key, now, window)
+            entries.append(now)
+            self._failures[key] = entries
+
+    def reset(self, client_ip: str, username: str) -> None:
+        key = (client_ip, username.strip().lower())
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+_login_rate_limiter = _LoginRateLimiter()
+
+
 @router.post("/login", response_model=LoginResponse)
-def login(credentials: LoginRequest, response: Response):
+def login(credentials: LoginRequest, request: Request, response: Response):
     """
     Meldet einen Benutzer mit Benutzername und Passwort an.
     Setzt ein sicheres HttpOnly-Session-Cookie und liefert ein Bearer-Token zurück.
     """
+    client_ip = request.client.host if request.client else "unknown"
+    retry_after = _login_rate_limiter.check(client_ip, credentials.username)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Zu viele fehlgeschlagene Anmeldeversuche. Bitte in {retry_after} Sekunden erneut versuchen.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     user_dict = metadata_db.get_user_by_username(credentials.username)
     if not user_dict or not user_dict.get("is_active"):
+        _login_rate_limiter.record_failure(client_ip, credentials.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ungültiger Benutzername oder Passwort.",
         )
 
     if not verify_password(credentials.password, user_dict.get("password_hash", "")):
+        _login_rate_limiter.record_failure(client_ip, credentials.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ungültiger Benutzername oder Passwort.",
         )
+
+    _login_rate_limiter.reset(client_ip, credentials.username)
 
     # Token & Session generieren
     token = generate_session_token()
@@ -56,6 +120,7 @@ def login(credentials: LoginRequest, response: Response):
         value=token,
         max_age=settings.AUTH_SESSION_EXPIRE_HOURS * 3600,
         httponly=True,
+        secure=getattr(settings, "AUTH_COOKIE_SECURE", False),
         samesite="lax",
     )
 

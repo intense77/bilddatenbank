@@ -417,7 +417,7 @@
 <h3 id="e1-vertraulichkeit-art-32-abs-1-lit-b-dsgvo-27-kdg">E.1 Vertraulichkeit (Art. 32 Abs. 1 lit. b DSGVO / § 27 KDG)</h3>
 <ul>
 <li><strong>Zutrittskontrolle:</strong> Der Server steht in den physisch gesicherten Serverräumen der kirchlichen Einrichtung / des Rechenzentrums.</li>
-<li><strong>Zugangskontrolle:</strong> Zugriff auf das Web-Frontend nur über das interne Archivnetzwerk; Pflicht-Authentifizierung über PBKDF2-verschlüsselte Benutzerkonten.</li>
+<li><strong>Zugangskontrolle:</strong> Zugriff auf das Web-Frontend nur über das interne Archivnetzwerk; Pflicht-Authentifizierung über PBKDF2-verschlüsselte Benutzerkonten mit integriertem Login-Rate-Limiting (<code>HTTP 429</code> bei Brute-Force-Versuchen) und automatischem Lesesaal-Kiosk-Reset (<code>localStorage</code>-Bereinigung).</li>
 <li><strong>Zugriffskontrolle (RBAC):</strong> Berechtigungsstufen (Lesesaal vs. Kurator vs. Administrator). Lesezugriff schützt biometrische Rohdaten vor unberechtigter Einsicht.</li>
 <li><strong>Pseudonymisierung:</strong> In der Vektordatenbank werden keine Klartext-Namen erzwungen; Vektoren sind mathematische Repräsentationen ohne direkte Rückübersetzbarkeit in Bilddaten.</li>
 </ul>
@@ -430,8 +430,8 @@
 </ul>
 <h3 id="e3-verfugbarkeit-belastbarkeit-art-32-abs-1-lit-b-dsgvo-27-kdg">E.3 Verfügbarkeit &amp; Belastbarkeit (Art. 32 Abs. 1 lit. b DSGVO / § 27 KDG)</h3>
 <ul>
-<li><strong>Verfügbarkeitskontrolle:</strong> Lokale Docker-Container und SQLite-WAL-Dateien können über die reguläre Archiv-Backup-Strategie (File-Backup / Snapshot) gesichert werden.</li>
-<li><strong>Ressourcenbegrenzung:</strong> Qdrant-RAM-Hardlimit verhindert ein Blockieren des Host-Betriebssystems.</li>
+<li><strong>Verfügbarkeitskontrolle:</strong> Atomare SQLite-Online-Backups (<code>VACUUM INTO</code> inkl. <code>PRAGMA integrity_check</code>), lokaler Download &amp; Rotation von Qdrant-<code>.snapshot</code>-Archiven, kontrollierte Restore-Endpunkte (<code>POST /api/system/backups/restore</code>) sowie Disk-Space- und Cache-LRU-Überwachung (Thumbnails &amp; IIIF-Kacheln).</li>
+<li><strong>Ressourcenbegrenzung:</strong> Qdrant-RAM-Hardlimit (16 GB), Streaming-Uploads mit Größenlimit (<code>MAX_UPLOAD_FILE_MB</code>) im isolierten Hintergrund-Worker und optionales ML-Idle-Unloading (<code>ML_IDLE_UNLOAD_SECONDS</code>).</li>
 <li><strong>Rasche Wiederherstellbarkeit:</strong> Idempotente Indexierung: Die Vektordatenbank kann aus den Originaldateien jederzeit per CLI vollständig neu aufgebaut werden.</li>
 </ul>
 <hr />

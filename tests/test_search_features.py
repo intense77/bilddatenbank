@@ -332,6 +332,47 @@ def test_cluster_preview_offline_fallback():
         settings.ENABLE_FACE_RECOGNITION = orig_face_rec
 
 
+def test_search_kwic_text_snippet_attached():
+    """Prüft, dass Volltexttreffer in ocr_text/verso_notes ein kompaktes KWIC-Snippet liefern."""
+    from unittest.mock import patch
+    from app.api.search import search_semantic
+    from app.services.metadata_db import metadata_db
+
+    mock_qdrant = MagicMock()
+    mock_qdrant.search_images.return_value = []
+    mock_qdrant.client.scroll.return_value = ([], None)
+    mock_clip = MagicMock()
+    mock_clip.encode_text.return_value = [0.0] * 512
+
+    sample_row = {
+        "file_path": "/archiv/pfarrkirche_verso.jpg",
+        "file_name": "pfarrkirche_verso.jpg",
+        "title": "St. Ulrich",
+        "ocr_text": "Prozession am Hochfest Fronleichnam vor dem Hauptportal im Jahr 1936.",
+        "verso_notes": None,
+        "description": None,
+    }
+
+    with patch.object(metadata_db, "search_metadata", return_value=[sample_row]), \
+         patch.object(metadata_db, "get_metadata", return_value=sample_row):
+        res = search_semantic(
+            q="Fronleichnam",
+            limit=10,
+            offset=0,
+            stack_variants=False,
+            clip_service=mock_clip,
+            qdrant=mock_qdrant,
+            variant_service=MagicMock(),
+            current_user=None,
+        )
+
+    assert len(res) >= 1
+    hit = res[0]
+    assert hit.text_snippet is not None
+    assert "Fronleichnam" in hit.text_snippet
+    assert hit.snippet_source == "OCR-Volltext"
+
+
 if __name__ == "__main__":
     test_search_pagination_and_person_separation()
     test_batch_browsing_empty_query()

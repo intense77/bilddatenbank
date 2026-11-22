@@ -334,6 +334,34 @@ class ThumbnailService:
             logger.warning("Fehler beim Erzeugen des Gesichts-Crops (%s, bbox=%s): %s", file_path, bbox, e)
             return None
 
+    def delete_face_crop_cache(
+        self,
+        file_path: Path,
+        bbox: List[int],
+        target_sizes: tuple[int, ...] = (160, 120, 200),
+    ) -> int:
+        """Entfernt gecachte Gesichts-Crops gezielt aus dem Cache (z. B. bei KDG-§-23-Purge)."""
+        if not bbox or len(bbox) != 4:
+            return 0
+        try:
+            from app.core.security import resolve_archive_path
+            resolved = resolve_archive_path(file_path)
+        except Exception:
+            resolved = Path(file_path)
+
+        removed = 0
+        for size in target_sizes:
+            try:
+                cache_key = self._get_cache_key(resolved, bbox=bbox, max_dim=size)
+                for ext in (".webp", ".jpg"):
+                    crop_file = self.cache_dir / f"crop_{cache_key}{ext}"
+                    if crop_file.is_file():
+                        crop_file.unlink(missing_ok=True)
+                        removed += 1
+            except Exception:
+                continue
+        return removed
+
     def cache_image_derivatives(
         self,
         file_path: Path,

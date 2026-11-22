@@ -294,3 +294,36 @@ def test_kdg_section_11_cluster_filtering_for_viewer():
     finally:
         app.dependency_overrides.pop(get_clustering_service, None)
 
+
+def test_login_rate_limiting_and_reset():
+    """Prüft Brute-Force-Schutz (HTTP 429 nach zu vielen Fehlversuchen) und Reset nach gültigem Login."""
+    from app.api.routes.auth import _login_rate_limiter
+
+    client = TestClient(app)
+    orig_max = settings.AUTH_LOGIN_MAX_ATTEMPTS
+    orig_win = settings.AUTH_LOGIN_LOCKOUT_SECONDS
+    settings.AUTH_LOGIN_MAX_ATTEMPTS = 3
+    settings.AUTH_LOGIN_LOCKOUT_SECONDS = 60
+    _login_rate_limiter.reset("testclient", "archivar")
+
+    try:
+        for _ in range(3):
+            r = client.post("/auth/login", json={"username": "archivar", "password": "falsch"})
+            assert r.status_code == 401
+
+        r_blocked = client.post("/auth/login", json={"username": "archivar", "password": "falsch"})
+        assert r_blocked.status_code == 429
+        assert "Retry-After" in r_blocked.headers
+
+        # Reset nach manuellem Zurücksetzen -> gültiger Login klappt wieder
+        _login_rate_limiter.reset("testclient", "archivar")
+        r_ok = client.post(
+            "/auth/login",
+            json={"username": "archivar", "password": settings.AUTH_DEFAULT_CURATOR_PASSWORD},
+        )
+        assert r_ok.status_code == 200
+    finally:
+        settings.AUTH_LOGIN_MAX_ATTEMPTS = orig_max
+        settings.AUTH_LOGIN_LOCKOUT_SECONDS = orig_win
+        _login_rate_limiter.reset("testclient", "archivar")
+

@@ -246,6 +246,76 @@ class TestIngestResilienceAndBackup(unittest.TestCase):
         self.backup_service.stop_scheduler()
         self.assertFalse(self.backup_service._scheduler_thread.is_alive())
 
+    def test_backup_disk_space_guard_and_db_maintenance(self):
+        """Prüft Speicherplatz-Schutz vor Backups sowie Session-/WAL-Wartung."""
+        with patch.object(self.backup_service, "check_disk_space", return_value={
+            "path": str(self.backup_dir),
+            "free_mb": 10.0,
+            "total_mb": 1000.0,
+            "usage_percent": 99.0,
+            "min_free_mb": 512,
+            "sufficient": False,
+            "low_disk_space": True,
+        }):
+            res = self.backup_service.create_backup(operator="test_low_disk")
+        self.assertFalse(res["success"])
+        self.assertIn("Zu wenig freier Speicherplatz", res["sqlite"]["error"])
+
+        maint = self.db.run_maintenance()
+        self.assertTrue(maint["wal_checkpointed"])
+        self.assertGreaterEqual(maint["cleaned_sessions"], 0)
+
+    def test_sqlite_and_qdrant_restore_workflow(self):
+        """Prüft SQLite-Restore (inkl. pre_restore-Sicherung) und Qdrant-Snapshot-Upload-Restore."""
+        import io
+        from unittest.mock import MagicMock
+
+        # 1. SQLite-Backup erzeugen
+        self.db.upsert_metadata(
+            file_path="/data/photos/restore_test.jpg",
+            file_name="restore_test.jpg",
+            signature="RESTORE-1",
+            title="Vor Backup",
+            date="1930",
+        )
+        with patch("app.services.metadata_db.metadata_db", self.db):
+            created = self.backup_service.create_backup(operator="test_restore")
+        self.assertTrue(created["success"])
+        backup_filename = created["sqlite"]["file_name"]
+
+        # Datenbank nach dem Backup verändern
+        self.db.upsert_metadata(
+            file_path="/data/photos/restore_test.jpg",
+            file_name="restore_test.jpg",
+            signature="RESTORE-1",
+            title="Ueberschrieben",
+            date="1930",
+        )
+        self.assertEqual(self.db.get_metadata("/data/photos/restore_test.jpg")["title"], "Ueberschrieben")
+
+        # Restore ausführen -> alter Titel muss wiederhergestellt sein
+        with patch("app.services.metadata_db.metadata_db", self.db):
+            restored = self.backup_service.restore_sqlite_backup(backup_filename, operator="test_admin")
+        self.assertEqual(restored["status"], "restored")
+        self.assertIsNotNone(restored["pre_restore_backup"])
+        self.assertEqual(self.db.get_metadata("/data/photos/restore_test.jpg")["title"], "Vor Backup")
+
+        # 2. Qdrant-Snapshot-Restore (HTTP POST gemockt)
+        snap_file = self.backup_service.qdrant_dir / "20261121_120000_archive_images.snapshot"
+        snap_file.write_bytes(b"SNAP_ARCHIVE_BYTES")
+        fake_resp = MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.__exit__.return_value = False
+        fake_resp.read.return_value = b'{"result": true}'
+
+        with patch("app.services.metadata_db.metadata_db", self.db), \
+             patch("urllib.request.urlopen", return_value=fake_resp) as mock_urlopen:
+            q_res = self.backup_service.restore_qdrant_snapshot(snap_file.name, operator="test_admin")
+
+        self.assertEqual(q_res["status"], "restored")
+        self.assertEqual(q_res["collection_name"], "archive_images")
+        mock_urlopen.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

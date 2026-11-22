@@ -34,6 +34,25 @@ export function loadLightboxState() {
 }
 
 /**
+ * Setzt den lokalen Leuchttisch-Zustand im Browser vollständig zurück (z. B. beim Logout / Kiosk-Reset).
+ */
+export function resetLightboxLocalState() {
+  lightboxItems = [];
+  activeCollectionId = null;
+  try {
+    localStorage.removeItem(LIGHTBOX_STORAGE_KEY);
+    localStorage.removeItem(LIGHTBOX_TITLE_KEY);
+  } catch (e) {
+    console.debug('Konnte localStorage beim Reset nicht leeren:', e);
+  }
+  const titleInput = document.getElementById('lightbox-project-title');
+  if (titleInput) titleInput.value = '';
+  updateLightboxBadge();
+  const view = document.getElementById('lightbox-grid');
+  if (view) renderLightboxView();
+}
+
+/**
  * Speichert den Leuchttisch im localStorage und aktualisiert Zähler.
  */
 export function saveLightboxState() {

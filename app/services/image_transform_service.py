@@ -10,7 +10,7 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 logger = logging.getLogger("archive_app.image_transform_service")
 
@@ -150,6 +150,46 @@ class ImageTransformService:
                 filename = f"{stem}_bearbeitet.jpg"
 
             return buf.getvalue(), media_type, filename
+
+    @staticmethod
+    def apply_viewer_watermark(image: Image.Image, text: Optional[str] = None) -> Image.Image:
+        """Versieht ein Bild rein virtuell mit einem halbtransparenten Lesesaal-Wasserzeichen."""
+        from app.core.config import settings as app_settings
+
+        wm_text = (text or getattr(app_settings, "VIEWER_WATERMARK_TEXT", "Diözesanarchiv – Nur für Forschungszwecke")).strip()
+        if not wm_text:
+            return image
+
+        base = image.convert("RGBA")
+        overlay = Image.new("RGBA", base.size, (255, 255, 255, 0))
+        draw = ImageDraw.Draw(overlay)
+        w, h = base.size
+
+        font_size = max(14, min(36, w // 30))
+        font = ImageFont.load_default()
+        for candidate in (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ):
+            if Path(candidate).is_file():
+                try:
+                    font = ImageFont.truetype(candidate, font_size)
+                    break
+                except Exception:
+                    continue
+
+        bbox = draw.textbbox((0, 0), wm_text, font=font)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        margin = max(12, w // 50)
+        rx = max(margin, w - tw - margin * 2)
+        ry = max(margin, h - th - margin * 2)
+
+        draw.rectangle([(rx - 8, ry - 4), (rx + tw + 8, ry + th + 6)], fill=(15, 23, 42, 130))
+        draw.text((rx, ry), wm_text, font=font, fill=(248, 250, 252, 210))
+
+        combined = Image.alpha_composite(base, overlay)
+        return combined.convert("RGB") if image.mode != "RGBA" else combined
 
 
 image_transform_service = ImageTransformService()

@@ -172,3 +172,36 @@ def test_iiif_recto_verso_manifest(tmp_path: Path):
     finally:
         recto_path.unlink(missing_ok=True)
         verso_path.unlink(missing_ok=True)
+
+
+def test_iiif_tile_cache_lru_pruning(tmp_path: Path):
+    """Prüft Größenstatistik und LRU-Bereinigung des IIIF-Tile-Caches."""
+    import os
+    import time
+
+    cache_dir = tmp_path / "iiif_cache"
+    svc = IIIFService(cache_dir=cache_dir, max_cache_mb=1)
+
+    sub_a = cache_dir / "aa"
+    sub_b = cache_dir / "bb"
+    sub_a.mkdir(parents=True, exist_ok=True)
+    sub_b.mkdir(parents=True, exist_ok=True)
+
+    old_tile = sub_a / "old_tile.jpg"
+    new_tile = sub_b / "new_tile.jpg"
+    old_tile.write_bytes(b"X" * (700 * 1024))
+    new_tile.write_bytes(b"Y" * (700 * 1024))
+
+    now = time.time()
+    os.utime(old_tile, (now - 3600, now - 3600))
+    os.utime(new_tile, (now, now))
+
+    stats_before = svc.get_cache_stats()
+    assert stats_before["total_files"] == 2
+    assert stats_before["limit_exceeded"] is True
+
+    res = svc.prune_lru()
+    assert res["status"] == "pruned"
+    assert res["pruned_count"] >= 1
+    assert not old_tile.exists()
+    assert new_tile.exists()

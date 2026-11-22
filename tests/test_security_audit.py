@@ -125,3 +125,49 @@ def test_dynamic_gvfs_path_resolution(tmp_path, monkeypatch):
     resolved = mock_resolve(old_mount_path)
     assert resolved.exists()
     assert resolved == real_file.resolve()
+
+
+def test_upload_streaming_size_limit_and_duplicate_skip(tmp_path: Path):
+    """Prüft Upload-Größenlimit (413) und SHA-256-Dubletten-Erkennung im Streaming-Upload."""
+    import hashlib
+    from unittest.mock import patch
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.core.config import settings
+    from app.services.metadata_db import metadata_db
+
+    client = TestClient(app)
+    orig_dir = settings.ARCHIVE_DATA_DIR
+    orig_max_mb = settings.MAX_UPLOAD_FILE_MB
+    settings.ARCHIVE_DATA_DIR = str(tmp_path)
+
+    admin_headers = {"Authorization": "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"}
+    try:
+        # 1. Größenlimit überschritten -> HTTP 413
+        settings.MAX_UPLOAD_FILE_MB = 1
+        oversized = b"A" * (1024 * 1024 + 10)
+        resp_big = client.post(
+            "/api/archive/upload",
+            files={"files": ("zu_gross.jpg", oversized, "image/jpeg")},
+            headers=admin_headers,
+        )
+        assert resp_big.status_code == 413
+
+        # 2. SHA-256-Dublette wird erkannt und übersprungen
+        settings.MAX_UPLOAD_FILE_MB = 10
+        sample_bytes = b"UNIQUE_TEST_IMAGE_BYTES"
+        digest = hashlib.sha256(sample_bytes).hexdigest()
+        with patch.object(metadata_db, "find_by_sha256", return_value={"file_path": "/archiv/alt.jpg", "sha256": digest}):
+            resp_dup = client.post(
+                "/api/archive/upload",
+                files={"files": ("neu.jpg", sample_bytes, "image/jpeg")},
+                headers=admin_headers,
+            )
+        assert resp_dup.status_code == 200
+        data = resp_dup.json()
+        assert data["uploaded_images"] == 0
+        assert len(data["duplicates_skipped"]) == 1
+        assert data["duplicates_skipped"][0]["sha256"] == digest
+    finally:
+        settings.ARCHIVE_DATA_DIR = orig_dir
+        settings.MAX_UPLOAD_FILE_MB = orig_max_mb

@@ -249,3 +249,55 @@ def test_findbuch_preview_path_traversal_rejected(tmp_path: Path):
             headers=curator_headers,
         )
         assert resp.status_code == 403, f"Erwartet 403 für {bad_path}, bekam {resp.status_code}: {resp.text}"
+
+
+def test_purge_biometrics_clears_cached_face_crops(tmp_path: Path):
+    """Prüft, dass KDG-§-23-Purge auch gecachte Gesichts-Crops im Thumbnail-Cache entfernt."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from app.services.thumbnail_service import ThumbnailService
+
+    img_file = (tmp_path / "portrait_purge.jpg").resolve()
+    Image.new("RGB", (200, 200), color=(90, 120, 150)).save(img_file, "JPEG")
+    cache_svc = ThumbnailService(cache_dir=tmp_path / "thumb_cache")
+
+    orig_dirs = list(settings.ALLOWED_IMAGE_DIRS)
+    settings.ALLOWED_IMAGE_DIRS = orig_dirs + [str(tmp_path.resolve())]
+
+    bbox = [20, 20, 140, 140]
+    crop_bytes = cache_svc.get_or_create_face_crop(img_file, bbox=bbox, target_size=160)
+    assert crop_bytes is not None
+    assert len(list(cache_svc.cache_dir.glob("crop_*.webp"))) == 1
+
+    mock_qdrant = MagicMock()
+    mock_qdrant.client.scroll.return_value = (
+        [SimpleNamespace(id="face-1", payload={"file_path": str(img_file), "bbox": bbox})],
+        None,
+    )
+    app.dependency_overrides[get_qdrant_service] = lambda: mock_qdrant
+    admin_headers = _basic_auth_header(
+        settings.AUTH_DEFAULT_ADMIN_USER,
+        settings.AUTH_DEFAULT_ADMIN_PASSWORD,
+    )
+
+    try:
+        client = TestClient(app)
+        with patch("app.api.search.thumbnail_service", cache_svc):
+            resp = client.post(
+                "/faces/clusters/cluster_purge_99/purge-biometrics",
+                headers=admin_headers,
+            )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["purged_vectors_count"] == 1
+        assert data["purged_cached_crops"] >= 1
+        assert len(list(cache_svc.cache_dir.glob("crop_*.webp"))) == 0
+    finally:
+        app.dependency_overrides.pop(get_qdrant_service, None)
+        settings.ALLOWED_IMAGE_DIRS = orig_dirs
+        conn = metadata_db._get_connection()
+        try:
+            conn.execute("DELETE FROM clusters WHERE id = ?", ("cluster_purge_99",))
+            conn.commit()
+        finally:
+            conn.close()

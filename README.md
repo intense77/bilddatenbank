@@ -257,6 +257,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | `GET` | `/api/thesaurus/suggest` | Autocomplete & Vorschläge aus dem kirchlichen Fachthesaurus. |
 | `POST` | `/api/archive/ocr/extract` | On-Demand HTR/OCR-Texterkennung (Sauvola, Kurrent, Fraktur, Latein). |
 | `POST` | `/api/archive/ocr/save` | Manuelle Kuration und revisionssichere Speicherung des OCR-Texts. |
+| `POST` / `GET` | `/api/archive/ocr/batch` (`/status`) | Asynchrone Hintergrund-Stapel-OCR für Rückseiten ohne `ocr_text`. |
 | `POST` | `/export/ead-xml` | EAD3 XML Findbuch-Export für Archivportal-D / Bundesarchiv / AIS. |
 | `POST` | `/export/lido-xml` | LIDO 1.1 XML Export für Deutsche Digitale Bibliothek (DDB) & Europeana. |
 | `GET` | `/api/fixity/status` | Integritätsstatus aller Masterdateien (Bitrot-Monitoring nach OAIS). |
@@ -270,7 +271,10 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | `GET` | `/api/system/ingest-errors` | Reject Log: Fehlerjournal beschädigter oder nicht lesbarer Scans. |
 | `POST` | `/api/system/ingest-errors/{id}/quarantine` | Verschieben einer fehlerhaften Datei in den Quarantäne-Ordner. |
 | `POST` | `/api/system/backup` | Manuelle Auslösung eines atomaren Online-Backups (SQLite + Qdrant). |
-| `GET` | `/api/system/backups` | Übersicht aller vorhandenen SQLite- und Vektor-Snapshots. |
+| `GET` | `/api/system/backups` | Übersicht aller vorhandenen SQLite- und Qdrant-Snapshots. |
+| `POST` | `/api/system/backups/restore` | Kontrollierte Wiederherstellung aus SQLite-Backups oder Qdrant-Snapshots. |
+| `GET` / `POST` | `/api/system/iiif-cache/stats` (`/prune`) | Speicherstatistik & LRU-Bereinigung des IIIF-Tile-Caches. |
+| `POST` | `/api/system/ml/unload` | Sofortiges Entladen gecachter ML-Modelle (RAM/VRAM-Freigabe). |
 | `POST` | `/api/archive/findbuch/preview` | Vorschau & Spaltenerkennung beim CSV/Excel-Findbuch-Import. |
 | `POST` | `/api/archive/findbuch/sync` | In-situ Synchronisation von Erschließungsdaten aus Findbüchern. |
 | `GET` | `/api/archive/gazetteer/parishes` | Abruf historischer Bistums-Pfarreien, Dekanate und GPS-Koordinaten. |
@@ -278,6 +282,10 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 | `POST` | `/api/archive/conservation/damages` | Neue Bounding-Box Schadensannotation (Silberspiegelung, Essigsäure, etc.). |
 | `POST` | `/api/archive/conservation/status` | Festlegen von DIN EN 16095 / ICOM-CC Erhaltungsstufe (I bis IV). |
 | `GET` | `/api/archive/conservation/summary` | Archivweite Schadens- und Erhaltungsstufen-Statistik. |
+| `GET` | `/api/archive/conservation/dossier/pdf` | Druckfähiges DIN-EN-16095-Restaurierungs-Dossier (PDF) mit Schadensboxen. |
+| `GET` | `/api/archive/kdg/protection-traffic-light` | KDG-Schutzfristen-Ampel (abgelaufen, bald ablaufend, aktiv). |
+| `GET` / `POST` | `/api/archive/intelligence/studios` | Historisches Fotoatelier- & Stempel-Lexikon zur Auto-Datierung. |
+| `GET` | `/api/archive/intelligence/analyze` | Studio-Datierung, klerikale Amtszeiten- & Kirchenjahr-Plausibilitätsprüfung. |
 | `GET` / `POST` | `/api/archive/persons/{id}/biography` | Biografische Lebensdaten (Geburt, Weihe, Tod, GND) eines Personen-Clusters. |
 | `GET` | `/api/archive/persons/{id}/timeline` | Chronologischer Porträt-Zeitstrahl mit berechnetem Lebensalter. |
 | `GET` | `/api/archive/persons/lifeline-suggestions` | Altersinvariante Porträt-Vorschläge über Dekaden hinweg. |

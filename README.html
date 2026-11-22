@@ -538,6 +538,11 @@ python indexer.py --source-dir /pfad/zu/den/bildern --dry-run
 <td style="text-align: left;">Manuelle Kuration und revisionssichere Speicherung des OCR-Texts.</td>
 </tr>
 <tr>
+<td style="text-align: left;"><code>POST</code> / <code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/ocr/batch</code> (<code>/status</code>)</td>
+<td style="text-align: left;">Asynchrone Hintergrund-Stapel-OCR für Rückseiten ohne <code>ocr_text</code>.</td>
+</tr>
+<tr>
 <td style="text-align: left;"><code>POST</code></td>
 <td style="text-align: left;"><code>/export/ead-xml</code></td>
 <td style="text-align: left;">EAD3 XML Findbuch-Export für Archivportal-D / Bundesarchiv / AIS.</td>
@@ -605,7 +610,22 @@ python indexer.py --source-dir /pfad/zu/den/bildern --dry-run
 <tr>
 <td style="text-align: left;"><code>GET</code></td>
 <td style="text-align: left;"><code>/api/system/backups</code></td>
-<td style="text-align: left;">Übersicht aller vorhandenen SQLite- und Vektor-Snapshots.</td>
+<td style="text-align: left;">Übersicht aller vorhandenen SQLite- und Qdrant-Snapshots.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/system/backups/restore</code></td>
+<td style="text-align: left;">Kontrollierte Wiederherstellung aus SQLite-Backups oder Qdrant-Snapshots.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code> / <code>POST</code></td>
+<td style="text-align: left;"><code>/api/system/iiif-cache/stats</code> (<code>/prune</code>)</td>
+<td style="text-align: left;">Speicherstatistik &amp; LRU-Bereinigung des IIIF-Tile-Caches.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>POST</code></td>
+<td style="text-align: left;"><code>/api/system/ml/unload</code></td>
+<td style="text-align: left;">Sofortiges Entladen gecachter ML-Modelle (RAM/VRAM-Freigabe).</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>POST</code></td>
@@ -641,6 +661,26 @@ python indexer.py --source-dir /pfad/zu/den/bildern --dry-run
 <td style="text-align: left;"><code>GET</code></td>
 <td style="text-align: left;"><code>/api/archive/conservation/summary</code></td>
 <td style="text-align: left;">Archivweite Schadens- und Erhaltungsstufen-Statistik.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/conservation/dossier/pdf</code></td>
+<td style="text-align: left;">Druckfähiges DIN-EN-16095-Restaurierungs-Dossier (PDF) mit Schadensboxen.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/kdg/protection-traffic-light</code></td>
+<td style="text-align: left;">KDG-Schutzfristen-Ampel (abgelaufen, bald ablaufend, aktiv).</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code> / <code>POST</code></td>
+<td style="text-align: left;"><code>/api/archive/intelligence/studios</code></td>
+<td style="text-align: left;">Historisches Fotoatelier- &amp; Stempel-Lexikon zur Auto-Datierung.</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>GET</code></td>
+<td style="text-align: left;"><code>/api/archive/intelligence/analyze</code></td>
+<td style="text-align: left;">Studio-Datierung, klerikale Amtszeiten- &amp; Kirchenjahr-Plausibilitätsprüfung.</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>GET</code> / <code>POST</code></td>

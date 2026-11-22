@@ -1050,6 +1050,7 @@ function renderSearchResults(items, container) {
             ${escapeHtml(displayTitle)}
           </h5>
           ${subTitle ? `<p class="text-[11px] text-slate-400 truncate mt-0.5" title="${escapeHtml(subTitle)}">${escapeHtml(subTitle)}</p>` : ''}
+          ${item.text_snippet ? `<p class="text-[10px] text-emerald-300/90 bg-emerald-950/40 border border-emerald-500/20 rounded px-1.5 py-0.5 mt-1 line-clamp-2" title="${escapeHtml(item.snippet_source || 'Volltext')}">📝 <span class="text-emerald-400/80 font-semibold">${escapeHtml(item.snippet_source || 'Volltext')}:</span> „${escapeHtml(item.text_snippet)}“</p>` : ''}
         </div>
         ${metaBadgesHtml ? `<div class="mt-2 flex flex-wrap items-center gap-1">${metaBadgesHtml}</div>` : ''}
         <div class="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">

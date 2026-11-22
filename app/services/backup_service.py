@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import threading
 import urllib.parse
 import urllib.request
@@ -90,6 +91,37 @@ class BackupService:
             "downloaded": True,
         }
 
+    @staticmethod
+    def check_disk_space(target_path: Optional[Path] = None, min_free_mb: Optional[int] = None) -> Dict[str, Any]:
+        """Prüft den freien Festplattenplatz am Zielpfad."""
+        probe = (target_path or Path(".")).resolve()
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        usage = shutil.disk_usage(probe)
+        free_mb = round(usage.free / (1024 * 1024), 2)
+        total_mb = round(usage.total / (1024 * 1024), 2)
+        used_pct = round(((usage.total - usage.free) / usage.total) * 100, 1) if usage.total > 0 else 0.0
+        required_mb = min_free_mb if min_free_mb is not None else getattr(settings, "MIN_FREE_DISK_MB", 512)
+        return {
+            "path": str(probe),
+            "free_mb": free_mb,
+            "total_mb": total_mb,
+            "usage_percent": used_pct,
+            "min_free_mb": required_mb,
+            "sufficient": free_mb >= required_mb,
+            "low_disk_space": free_mb < required_mb,
+        }
+
+    @staticmethod
+    def verify_sqlite_backup(db_path: Path) -> bool:
+        """Prüft die strukturelle Integrität einer gesicherten SQLite-Datei mittels PRAGMA integrity_check."""
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        try:
+            row = conn.execute("PRAGMA integrity_check;").fetchone()
+            return bool(row and str(row[0]).lower() == "ok")
+        finally:
+            conn.close()
+
     def create_backup(self, operator: str = "local_archivist") -> Dict[str, Any]:
         """
         Führt ein vollständiges Online-Backup durch:
@@ -114,6 +146,14 @@ class BackupService:
             "success": False,
         }
 
+        disk_info = self.check_disk_space(self.backup_dir)
+        results["disk"] = disk_info
+        if not disk_info["sufficient"]:
+            err_msg = f"Zu wenig freier Speicherplatz für Backup ({disk_info['free_mb']} MB frei, benötigt >= {disk_info['min_free_mb']} MB)."
+            logger.error(err_msg)
+            results["sqlite"] = {"success": False, "error": err_msg}
+            return results
+
         # 1. SQLite atomar sichern
         target_db_file = self.sqlite_dir / f"metadata_backup_{timestamp_str}.db"
         try:
@@ -123,6 +163,7 @@ class BackupService:
 
             if target_db_file.exists():
                 size_bytes = target_db_file.stat().st_size
+                integrity_ok = self.verify_sqlite_backup(target_db_file)
                 # SHA-256 Prüfsumme ermitteln
                 sha256 = hashlib.sha256()
                 with open(target_db_file, "rb") as f:
@@ -136,8 +177,11 @@ class BackupService:
                     "size_bytes": size_bytes,
                     "size_human": self._format_size(size_bytes),
                     "sha256": checksum,
-                    "success": True,
+                    "integrity_ok": integrity_ok,
+                    "success": integrity_ok,
                 }
+                if not integrity_ok:
+                    results["sqlite"]["error"] = "PRAGMA integrity_check fehlgeschlagen."
                 logger.info("SQLite-Online-Backup erfolgreich erstellt: %s (%s)", target_db_file.name, results["sqlite"]["size_human"])
             else:
                 results["sqlite"] = {"success": False, "error": "Zieldatei wurde nicht erzeugt."}
@@ -320,6 +364,152 @@ class BackupService:
             "sqlite_dir": str(self.sqlite_dir.resolve()),
             "qdrant_dir": str(self.qdrant_dir.resolve()),
         }
+
+    def list_qdrant_backups(self) -> List[Dict[str, Any]]:
+        """Listet alle lokal gespeicherten Qdrant-Snapshot-Archive auf."""
+        items: List[Dict[str, Any]] = []
+        for f in sorted(self.qdrant_dir.glob("*.snapshot"), reverse=True):
+            try:
+                stat = f.stat()
+                created = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+                parts = f.stem.split("_", 2)
+                col_name = parts[2] if len(parts) >= 3 else "unknown"
+                items.append({
+                    "id": f.stem,
+                    "filename": f.name,
+                    "collection_name": col_name,
+                    "file_path": str(f),
+                    "size_bytes": stat.st_size,
+                    "size_human": self._format_size(stat.st_size),
+                    "created_at": created,
+                    "type": "qdrant_snapshot",
+                })
+            except Exception:
+                continue
+        return items
+
+    def restore_sqlite_backup(self, filename: str, operator: str = "local_admin") -> Dict[str, Any]:
+        """
+        Stellt eine SQLite-Datenbank aus einem verifizierten Backup wieder her.
+        Erstellt vorab automatisch eine Sicherheitskopie des aktuellen Bestands.
+        """
+        from app.services.metadata_db import metadata_db
+
+        safe_name = Path(filename).name
+        if not safe_name or safe_name != filename:
+            raise ValueError("Ungültiger Backup-Dateiname.")
+
+        backup_file = (self.sqlite_dir / safe_name).resolve()
+        if backup_file.parent != self.sqlite_dir.resolve() or not backup_file.is_file():
+            raise FileNotFoundError(f"SQLite-Backup '{safe_name}' nicht gefunden.")
+
+        if not self.verify_sqlite_backup(backup_file):
+            raise ValueError(f"Integritätsprüfung für '{safe_name}' fehlgeschlagen.")
+
+        target_db = Path(metadata_db.db_path).resolve()
+        pre_restore_path: Optional[Path] = None
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        if target_db.is_file():
+            pre_restore_path = self.sqlite_dir / f"pre_restore_{ts}.db"
+            with metadata_db._get_connection() as cur_conn:
+                cur_conn.execute(f"VACUUM INTO '{pre_restore_path.resolve()}';")
+
+        src_conn = sqlite3.connect(str(backup_file), timeout=15.0)
+        dst_conn = sqlite3.connect(str(target_db), timeout=15.0)
+        try:
+            src_conn.backup(dst_conn)
+            dst_conn.commit()
+        finally:
+            src_conn.close()
+            dst_conn.close()
+
+        result = {
+            "status": "restored",
+            "backup_type": "sqlite",
+            "restored_from": safe_name,
+            "target_db": str(target_db),
+            "pre_restore_backup": pre_restore_path.name if pre_restore_path else None,
+            "operator": operator,
+            "restored_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            metadata_db.add_audit_log(
+                action="BACKUP_RESTORED",
+                target_type="SYSTEM_BACKUP",
+                target_id=safe_name,
+                details=result,
+                operator=operator,
+            )
+        except Exception:
+            pass
+        return result
+
+    def restore_qdrant_snapshot(
+        self,
+        filename: str,
+        collection_name: Optional[str] = None,
+        operator: str = "local_admin",
+        timeout: float = 120.0,
+    ) -> Dict[str, Any]:
+        """Stellt einen lokalen Qdrant-Collection-Snapshot per HTTP-REST-Upload wieder her."""
+        import uuid
+        from app.services.metadata_db import metadata_db
+
+        safe_name = Path(filename).name
+        if not safe_name or safe_name != filename:
+            raise ValueError("Ungültiger Snapshot-Dateiname.")
+
+        snap_file = (self.qdrant_dir / safe_name).resolve()
+        if snap_file.parent != self.qdrant_dir.resolve() or not snap_file.is_file():
+            raise FileNotFoundError(f"Qdrant-Snapshot '{safe_name}' nicht gefunden.")
+
+        col = collection_name
+        if not col:
+            parts = snap_file.stem.split("_", 2)
+            col = parts[2] if len(parts) >= 3 else ""
+        if not col:
+            raise ValueError("Collection-Name konnte nicht ermittelt werden.")
+
+        scheme = "https" if settings.QDRANT_HTTPS else "http"
+        col_q = urllib.parse.quote(col, safe="")
+        url = f"{scheme}://{settings.QDRANT_HOST}:{settings.QDRANT_PORT}/collections/{col_q}/snapshots/upload"
+
+        boundary = f"----ArchiveSnapshotBoundary{uuid.uuid4().hex}"
+        payload_bytes = snap_file.read_bytes()
+        body = (
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="snapshot"; filename="{safe_name}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n"
+        ).encode("utf-8") + payload_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        if settings.QDRANT_API_KEY:
+            headers["api-key"] = settings.QDRANT_API_KEY
+
+        req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp_body = resp.read().decode("utf-8", errors="replace")
+
+        result = {
+            "status": "restored",
+            "backup_type": "qdrant",
+            "collection_name": col,
+            "restored_from": safe_name,
+            "qdrant_response": resp_body,
+            "operator": operator,
+            "restored_at": datetime.now(timezone.utc).isoformat(),
+        }
+        try:
+            metadata_db.add_audit_log(
+                action="QDRANT_SNAPSHOT_RESTORED",
+                target_type="SYSTEM_BACKUP",
+                target_id=safe_name,
+                details=result,
+                operator=operator,
+            )
+        except Exception:
+            pass
+        return result
 
     def start_scheduler(self, interval_hours: Optional[int] = None) -> None:
         """Startet den periodischen Hintergrund-Scheduler für automatische Online-Backups."""

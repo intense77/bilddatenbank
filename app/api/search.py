@@ -82,6 +82,8 @@ class SemanticSearchResult(BaseModel):
     parish: Optional[str] = Field(default=None, description="Pfarrei")
     church_name: Optional[str] = Field(default=None, description="Kirche oder Sakralbau")
     building_type: Optional[str] = Field(default=None, description="Sakraler Baukörpertyp")
+    text_snippet: Optional[str] = Field(default=None, description="Hervorgehobener Textausschnitt (KWIC) aus OCR/Rückseite")
+    snippet_source: Optional[str] = Field(default=None, description="Quelle des Snippets (z. B. OCR-Volltext, Rückseiten-Notiz)")
 
 
 
@@ -1014,6 +1016,36 @@ def search_semantic(
     # Sortiere nach Score absteigend (oder chronologisch wenn nur Zeitraum aktiv)
     sorted_results = sorted(results_map.values(), key=lambda r: (r.score, r.file_path), reverse=True)
 
+    if q and q.strip():
+        q_terms = [t.lower() for t in re.split(r"\s+", q.strip()) if len(t) >= 2]
+        if q_terms:
+            for item in sorted_results:
+                m_row = metadata_db.get_metadata(item.file_path) or payloads_by_path.get(item.file_path) or {}
+                for field_key, label in (
+                    ("verso_notes", "Rückseiten-Notiz"),
+                    ("ocr_text", "OCR-Volltext"),
+                    ("description", "Beschreibung"),
+                ):
+                    raw_txt = m_row.get(field_key)
+                    if not raw_txt:
+                        continue
+                    txt = re.sub(r"\s+", " ", str(raw_txt)).strip()
+                    lower_txt = txt.lower()
+                    hit_pos = -1
+                    for term in q_terms:
+                        pos = lower_txt.find(term)
+                        if pos != -1:
+                            hit_pos = pos
+                            break
+                    if hit_pos != -1:
+                        start = max(0, hit_pos - 45)
+                        end = min(len(txt), hit_pos + 85)
+                        prefix = "…" if start > 0 else ""
+                        suffix = "…" if end < len(txt) else ""
+                        item.text_snippet = f"{prefix}{txt[start:end]}{suffix}"
+                        item.snippet_source = label
+                        break
+
     # Wenn Facetten aktiv sind, strikte Sicherheitsfilterung
     if batch_id or year_from is not None or year_to is not None or signature or creator or diocese or building_type:
         sorted_results = [
@@ -1470,10 +1502,17 @@ def purge_cluster_biometrics(
             collection_name=settings.COLLECTION_FACES,
             scroll_filter=filter_selector,
             limit=5000,
-            with_payload=False,
+            with_payload=True,
             with_vectors=False,
         )
         face_ids = [str(p.id) for p in points]
+        purged_crops = 0
+        for pt in points:
+            payload = getattr(pt, "payload", None) or {}
+            fp = payload.get("file_path") or payload.get("image_path")
+            bbox = payload.get("bbox")
+            if fp and bbox:
+                purged_crops += thumbnail_service.delete_face_crop_cache(Path(fp), bbox)
         if face_ids:
             qdrant.client.delete(
                 collection_name=settings.COLLECTION_FACES,
@@ -1482,6 +1521,7 @@ def purge_cluster_biometrics(
     except Exception as q_err:
         logger.warning("Fehler beim Löschen der Face-Vektoren aus Qdrant für Cluster %s: %s", cluster_id, q_err)
         face_ids = []
+        purged_crops = 0
 
     metadata_db.upsert_cluster(
         cluster_id=cluster_id,
@@ -1498,6 +1538,7 @@ def purge_cluster_biometrics(
         operator=admin.username if admin else "local_admin",
         extra_details={
             "purged_face_vectors": len(face_ids),
+            "purged_cached_crops": purged_crops,
             "cluster_label": cl.get("name"),
             "action": "PURGE_BIOMETRICS_KDG_23",
         },
@@ -1507,6 +1548,7 @@ def purge_cluster_biometrics(
         "status": "success",
         "cluster_id": cluster_id,
         "purged_vectors_count": len(face_ids),
+        "purged_cached_crops": purged_crops,
         "reason": reason,
     }
 
@@ -1651,15 +1693,24 @@ def serve_image(
         pass
 
     # Wenn TIFF, Skalierung ODER virtuelle Drehung vorliegt, über Thumbnail-Cache ausliefern (Master bleibt 100% unverändert!)
-    if suffix in [".tif", ".tiff"] or max_dim is not None or virtual_rotation != 0:
+    use_watermark = is_viewer_only(current_user) and getattr(settings, "VIEWER_WATERMARK_ENABLED", False)
+
+    if suffix in [".tif", ".tiff"] or max_dim is not None or virtual_rotation != 0 or use_watermark:
         dim = max_dim if max_dim is not None else 2560
         try:
             thumb_bytes = thumbnail_service.get_or_create_thumbnail(file_path, max_dim=dim, rotation=virtual_rotation)
+            if use_watermark:
+                from app.services.image_transform_service import image_transform_service
+                with Image.open(io.BytesIO(thumb_bytes)) as wm_src:
+                    wm_img = image_transform_service.apply_viewer_watermark(wm_src)
+                    wm_buf = io.BytesIO()
+                    wm_img.save(wm_buf, format="JPEG", quality=88, optimize=True)
+                    thumb_bytes = wm_buf.getvalue()
             media_type = "image/webp" if thumb_bytes.startswith(b"RIFF") else "image/jpeg"
             return Response(
                 content=thumb_bytes,
                 media_type=media_type,
-                headers={"Cache-Control": "public, max-age=86400"},
+                headers={"Cache-Control": "private, max-age=3600" if use_watermark else "public, max-age=86400"},
             )
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Fehler beim Aufbereiten des Bildes: {e}")

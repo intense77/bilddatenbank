@@ -58,7 +58,11 @@ class FixityService:
                 "scheduler": {
                     "enabled": self._scheduler_enabled,
                     "interval_hours": self._scheduler_interval_hours,
-                    "is_active": self._scheduler_thread is not None and self._scheduler_thread.is_alive(),
+                    "is_active": bool(
+                        self._scheduler_enabled
+                        and self._scheduler_thread is not None
+                        and self._scheduler_thread.is_alive()
+                    ),
                     "last_auto_audit": metadata_db.get_system_state("last_auto_fixity_audit"),
                 },
             }
@@ -217,6 +221,7 @@ class FixityService:
     def stop_heartbeat_scheduler(self) -> None:
         """Stoppt den periodischen Fixity-Scheduler sauber."""
         with self._lock:
+            self._scheduler_enabled = False
             if not self._scheduler_thread or not self._scheduler_thread.is_alive():
                 return
             self._scheduler_stop_event.set()

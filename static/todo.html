@@ -1137,6 +1137,28 @@
 </ul>
 </li>
 </ul>
+<hr />
+<h2 id="35-ausbau-roadmap-betrieb-datenschutz-archiv-intelligenz-phasen-14-nov-2026">35. Ausbau-Roadmap: Betrieb, Datenschutz &amp; Archiv-Intelligenz (Phasen 1–4, Nov 2026)</h2>
+<ul>
+<li><strong>Phase 1 – Ressourcen- &amp; Betriebshärtung:</strong></li>
+<li>[x] IIIF-Tile-Cache-Größenlimit (<code>MAX_IIIF_CACHE_MB</code>) &amp; LRU-Pruning in <code>iiif_service.py</code> + <code>/api/system/iiif-cache/stats</code> &amp; <code>/prune</code>.</li>
+<li>[x] Chunk-Streaming-Upload mit <code>MAX_UPLOAD_FILE_MB</code>, SHA-256-Dublettencheck (<code>find_by_sha256</code>) und Auslagerung in den isolierten <code>indexing_worker</code>.</li>
+<li>[x] Disk-Space-Monitoring (<code>check_disk_space</code>), SQLite-Backup-Integritätsprüfung (<code>PRAGMA integrity_check</code>) &amp; Startup-Wartung (<code>run_maintenance</code>).</li>
+<li>[x] Login-Rate-Limiting (<code>HTTP 429</code> mit <code>Retry-After</code>), konfigurierbares <code>AUTH_COOKIE_SECURE</code> und Startup-Sicherheitswarnung bei Standard-Credentials.</li>
+<li><strong>Phase 2 – Datenschutz-Feinschliff &amp; Backup-Restore:</strong></li>
+<li>[x] Gezieltes Löschen gecachter Gesichts-Crops (<code>delete_face_crop_cache</code>) bei KDG-§-23-<code>purge-biometrics</code>.</li>
+<li>[x] Kontrollierter Restore-Workflow für SQLite-Backups und Qdrant-<code>.snapshot</code>-Archive (<code>POST /api/system/backups/restore</code>).</li>
+<li>[x] Automatischer Lesesaal-Kiosk-Reset (<code>resetLightboxLocalState</code> + <code>initViewerKioskReset</code>) bei Abmeldung und Inaktivität.</li>
+<li><strong>Phase 3 – Recherche- &amp; Erschließungskomfort:</strong></li>
+<li>[x] Asynchrone Hintergrund-Stapel-OCR (<code>POST /api/archive/ocr/batch</code> &amp; <code>/status</code>).</li>
+<li>[x] Volltext-Treffer-Snippets (KWIC) aus <code>verso_notes</code>, <code>ocr_text</code> und <code>description</code> in Suche &amp; Ergebniskarten.</li>
+<li>[x] Optionales ML-Idle-Unloading im API-Prozess (<code>ML_IDLE_UNLOAD_SECONDS</code> &amp; <code>POST /api/system/ml/unload</code>).</li>
+<li><strong>Phase 4 – Alleinstellungsmerkmale für kirchliche &amp; historische Archive:</strong></li>
+<li>[x] Proaktive KDG-Schutzfristen-Ampel (<code>GET /api/archive/kdg/protection-traffic-light</code>).</li>
+<li>[x] Virtuelles Lesesaal-Wasserzeichen (<code>VIEWER_WATERMARK_ENABLED</code>, <code>apply_viewer_watermark</code>).</li>
+<li>[x] Druckfähiges DIN-EN-16095-Restaurierungs-Dossier (PDF) inklusive Schadensmarkierungen (<code>GET /api/archive/conservation/dossier/pdf</code>).</li>
+<li>[x] Historisches Fotoatelier- &amp; Stempel-Lexikon (<code>photo_studios</code>) sowie Amtszeiten- &amp; Kirchenjahr-Plausibilitätsprüfung (<code>archive_intelligence_service.py</code>).</li>
+</ul>
     </article>
     <footer>
       <span>Historisches Bildarchiv &bull; Stand: Oktober 2026</span>
