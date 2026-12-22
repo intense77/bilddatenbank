@@ -55,26 +55,32 @@ Das System ist architektonisch so konzipiert, dass es in einem **vollständig is
 |   |   Archivare / Kuratoren  |                      |   Lesesaal-Gäste / Recherche  |   |
 |   |  (Desktop-Browser / LAN) |                      |    (Kioskrechner / Lesesaal)  |   |
 |   +-------------+------------+                      +---------------+---------------+   |
-|                 | (HTTP / Port 8000)                                | (HTTP / Port 8000)|
+|                 | (HTTPS / Port 443)                                | (HTTPS / Port 443)|
 |                 +-----------------------+   +-----------------------+                   |
 |                                         |   |                                           |
 |                                         v   v                                           |
 |                    +---------------------------------------------+                      |
-|                    |             FASTAPI APPLIKATION             |                      |
-|                    |     (Python 3.11, Port 8000, On-Premises)   |                      |
-|                    |  - RBAC Authentifizierung (Session-Cookie)  |                      |
+|                    |      TLS REVERSE-PROXY (Nginx / Caddy)      |                      |
+|                    |     (Port 443 HTTPS, HSTS, Secure Cookie)   |                      |
+|                    +----------------------+----------------------+                      |
+|                                           | (HTTP / 127.0.0.1:8000 Loopback)            |
+|                                           v                                             |
+|                    +---------------------------------------------+                      |
+|                    |        FASTAPI APPLIKATION (systemd)        |                      |
+|                    |     (Python 3.11, Non-Root, On-Premises)    |                      |
+|                    |  - RBAC Authentifizierung (session_id)      |                      |
 |                    |  - Pfadsicherheit & Sandboxing              |                      |
 |                    |  - OpenCLIP / InsightFace / Tesseract 5     |                      |
 |                    +----------------------+----------------------+                      |
 |                                           |                                             |
 |                     +---------------------+---------------------+                       |
 |                     |                                           |                       |
-|                     v (Port 6333 intern)                        v (Lokaler SQLite WAL)  |
+|                     v (127.0.0.1:6333/6334 + API-Key)           v (Lokaler SQLite WAL)  |
 |      +------------------------------+             +-------------------------------+     |
 |      |      QDRANT VEKTOR-DB        |             |      SQLITE METADATENBANK     |     |
 |      |    (Docker-Container lokal)  |             |  (data/archive_metadata.db)   |     |
 |      |   - Vektoren (512-dim Float) |             |  - Metadaten & Zweiblatt-Paare|     |
-|      |   - Strenges 16-GB-Hardlimit |             |  - Revisionssichere Audit-Logs|     |
+|      |   - Strenges 16-GB-Hardlimit |             |  - Revisionssicheres audit_log|     |
 |      +------------------------------+             +-------------------------------+     |
 |                                                                                         |
 |   +---------------------------------------------------------------------------------+   |
@@ -98,7 +104,7 @@ Das System ist architektonisch so konzipiert, dass es in einem **vollständig is
 | **Externe Ports** | *Keine* | – | – | **Gesperrt** | Strikter Air-Gap-Modus (`AIR_GAP_MODE=true`); keine ausgehenden Verbindungen, Demo-Schnell-Login deaktiviert (`AUTH_DEMO_MODE=false`) |
 
 ### B.3 Offline-Assets & CDN-Freiheit
-Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für IIIF, Icons) sind lokal als statische Dateien unter `static/` hinterlegt. Das System sendet zur Laufzeit **null Requests** an externe Server (weder Google Fonts, Cloudflare noch npm-CDNs).
+Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für IIIF, `vis-network` für Beziehungsnetzwerke, Icons) sind lokal als statische Dateien unter `static/` hinterlegt. Das System sendet zur Laufzeit **null Requests** an externe Server (weder Google Fonts, Cloudflare noch npm-CDNs).
 
 ---
 
@@ -132,7 +138,7 @@ Das System arbeitet strikt nach dem archivischen Grundsatz der **unveränderlich
 
 ### C.4 DoS-Schutz & Decompression-Bomb-Prävention
 Historische Scans im TIFF- oder Großformat weisen oft unkomprimierte Dimensionen von mehreren hundert Megapixeln auf.
-* Das System setzt hardware-adaptive Obergrenzen (`Image.MAX_IMAGE_PIXELS` bis maximal 500 MP), um bösartige oder beschädigte Bilddateien („Decompression Bombs“) sicher abzufangen.
+* Das System setzt hardware-adaptive Obergrenzen (`MAX_IMAGE_PIXELS = 400_000_000`, d. h. 400 MP), um bösartige oder beschädigte Bilddateien („Decompression Bombs“) sicher abzufangen.
 * Batch-Indexierungen laufen in einem entkoppelten Hintergrund-Subprozess mit periodischem Garbage Collection Flush (`gc.collect()`), sodass der RAM-Bedarf der Hauptanwendung dauerhaft stabil bei ~180 MB bleibt.
 * Der Docker-Container von Qdrant ist durch `mem_limit: 16g` und Swap-Limits vor Speichererschöpfung geschützt.
 
@@ -168,11 +174,11 @@ Sollten auf Fotografien lebende Personen identifizierbar sein, stellt das System
 | :--- | :--- | :--- |
 | **Auskunftsrecht** | § 17 KDG / Art. 15 DSGVO | Direkte Volltext- und Filtersuche nach dem Namen; Ausgabe aller verknüpften Bildstellen und Metadaten. |
 | **Recht auf Berichtigung** | § 18 KDG / Art. 16 DSGVO | Manuelle Cluster-Korrektur (*„Nicht diese Person“*), Umbenennung oder Cluster-Merge über das Web-Frontend. |
-| **Recht auf Löschung / Biometrie-Purge** | § 19 KDG / § 23 KDG / Art. 17 DSGVO | **Punktgenauer Biometrie-Purge:** `POST /faces/clusters/{id}/purge-biometrics` tilgt Gesichtsvektoren und Bounding-Boxes einer Person rückstandslos, während das historische Bildmaster als Kulturgut unangetastet bleibt.<br>**Vollständige Datensatzlöschung:** `DELETE /images/record` entfernt alle Vektor- und Datenbankeinträge. |
-| **De-Accessioning-Protokoll** | § 19 KDG / OAIS | Vor jeder endgültigen Löschung protokolliert das System unveränderlich Signatur, Titel, SHA-256, SHA-512 und den Rechtsgrund im revisionssicheren `audit_deaccession_log`. |
+| **Recht auf Löschung / Biometrie-Purge** | § 19 KDG / § 23 KDG / Art. 17 DSGVO | **Punktgenauer Biometrie-Purge:** `POST /api/faces/clusters/{id}/purge-biometrics` tilgt Gesichtsvektoren und Bounding-Boxes einer Person rückstandslos, während das historische Bildmaster als Kulturgut unangetastet bleibt.<br>**Vollständige Datensatzlöschung:** `DELETE /api/images/record` entfernt alle Vektor- und Datenbankeinträge. |
+| **De-Accessioning-Protokoll** | § 19 KDG / OAIS | Vor jeder endgültigen Löschung protokolliert das System unveränderlich Signatur, Titel, SHA-256, SHA-512 und den Rechtsgrund als Ereignis `DEACCESSION` im revisionssicheren `audit_log` (via `record_deaccession_log`). |
 | **Automatisches Bereinigen** | § 19 KDG (Pruning) | Wird ein Bild aus dem Quellverzeichnis gelöscht, entfernt `indexer.py --prune` oder `POST /api/system/prune` alle verwaisten Datenbankeinträge. |
-| **Einschränkung / Schutzfristen** | § 20 KDG / § 29 KDG / Art. 18 DSGVO | Setzen von Sperrvermerken (`POST /images/protection` und `POST /faces/clusters/{id}/protection`) mit Embargodatum und Rechtsgrund. |
-| **Rechenschaft & Audit-Export** | § 19 KDG / § 43 KDG | Vollständiger Revisions-Export aller Zugriffsprotokolle und Schutzänderungen via `GET /system/audit-log/export?format=json|csv`. |
+| **Einschränkung / Schutzfristen** | § 20 KDG / § 29 KDG / Art. 18 DSGVO | Setzen von Sperrvermerken (`POST /api/images/protection` und `POST /api/faces/clusters/{id}/protection`) mit Embargodatum und Rechtsgrund. |
+| **Rechenschaft & Audit-Export** | § 19 KDG / § 43 KDG | Vollständiger Revisions-Export aller Zugriffsprotokolle und Schutzänderungen via `GET /api/system/audit-log/export?format=json|csv`. |
 
 ---
 
@@ -188,7 +194,7 @@ Gemäß § 27 KDG und Art. 32 DSGVO wurden folgende Sicherheitsmaßnahmen verbin
 
 ### E.2 Integrität (Art. 32 Abs. 1 lit. b DSGVO / § 27 KDG)
 * **Weitergabekontrolle:** Keine Datenübertragung ins Internet, keine Cloud-Anbindung, strikte Sandbox-Pfadvalidierung.
-* **Eingabekontrolle:** Revisionssicheres Audit-Logging in SQLite (`audit_logs`) für alle administrativen Eingriffe (Schutzfristen, Biometrie-Purges, Löschungen, Fixity-Fehler). Exportierbar als JSON/CSV.
+* **Eingabekontrolle:** Revisionssicheres Audit-Logging in SQLite (`audit_log`) für alle administrativen Eingriffe (Schutzfristen, Biometrie-Purges, Löschungen, Fixity-Fehler). Exportierbar als JSON/CSV.
 * **Dual-Fixity & Bitrot-Prävention (DIN 31644 / Nestor):** Parallele Berechnung von **SHA-256** und **SHA-512** Prüfsummen beim Ingest. Autonomer Fixity-Heartbeat-Hintergrundwächter (`FixityHeartbeatScheduler`) prüft kontinuierlich auf Bit-Rot. Standardkonformer **PREMIS 3.0 XML-Export** mit dualen Fixity-Signaturen.
 * **WORM-Schutz (Master Preservation):** `ARCHIVE_READ_ONLY_MASTERS = True` verhindert physikalisches Überschreiben von Original-Digitalisaten.
 
@@ -200,6 +206,19 @@ Gemäß § 27 KDG und Art. 32 DSGVO wurden folgende Sicherheitsmaßnahmen verbin
 ---
 
 ## Teil F: Prüfprotokoll & Freigabeerklärung
+
+### F.0 Mitgeltende PSO-Einreichungsunterlagen
+
+Dieses Freigabedokument bildet die Klammer des PSO-Einreichungspakets und wird durch folgende prüffertige Unterlagen ergänzt:
+
+- **Verzeichnis von Verarbeitungstätigkeiten (§ 31 KDG / Art. 30 DSGVO):** [docs/pso/vvt_kdg31.md](docs/pso/vvt_kdg31.md)
+- **DSFA-Schwellwertanalyse & Folgenabschätzung (§ 35 KDG / Art. 35 DSGVO):** [docs/pso/dsfa_kdg35.md](docs/pso/dsfa_kdg35.md)
+- **Lösch- & Aufbewahrungskonzept:** [docs/pso/loesch_aufbewahrungskonzept.md](docs/pso/loesch_aufbewahrungskonzept.md)
+- **Betriebs- & Incident-Runbook (SOPs 1–5):** [docs/pso/betriebs_incident_runbook.md](docs/pso/betriebs_incident_runbook.md)
+- **Prüfbericht Sicherheit & RBAC-Tests:** [docs/pso/pruefbericht_sicherheit_rbac.md](docs/pso/pruefbericht_sicherheit_rbac.md)
+- **Supply-Chain, SBOM & Scan-Protokoll:** [sbom/cyclonedx-sbom.json](sbom/cyclonedx-sbom.json) & [sbom/SECURITY_SCAN.md](sbom/SECURITY_SCAN.md)
+- **Lizenzübersicht & Drittanbieter-Hinweise:** [lizenzen.md](lizenzen.md)
+- **Datenschutzkonzept (Kurzfassung):** [datenschutz.md](datenschutz.md)
 
 ### F.1 Prüfmatrix für die Fachabteilungen
 

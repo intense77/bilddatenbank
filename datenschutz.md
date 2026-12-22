@@ -69,18 +69,18 @@ Sollten auf Fotografien lebende Personen abgebildet sein, stehen diesen die gese
 
 1. **Recht auf Auskunft (§ 17 KDG):** Auskunft darüber, ob und welche Bildmerkmale verarbeitet werden.
 2. **Recht auf Berichtigung (§ 18 KDG / Art. 16 DSGVO):**
-   * **Manuelle Kuratierung:** Fehlerhafte automatische Personen-Zuweisungen können durch Archivare umgehend korrigiert werden. Über den Ausschluss-Button (*„Nicht diese Person“*, `POST /faces/{face_id}/remove-from-cluster`) wird ein Gesicht mit einem Klick aus einem Personen-Cluster gelöst.
-   * **Namens-Konsolidierung:** Getrennte Cluster können per Cluster-Merge (`POST /faces/clusters/merge`) verschmolzen werden; alle Metadaten betroffener Archivbilder werden in Qdrant vollautomatisch synchronisiert.
+   * **Manuelle Kuratierung:** Fehlerhafte automatische Personen-Zuweisungen können durch Archivare umgehend korrigiert werden. Über den Ausschluss-Button (*„Nicht diese Person“*, `POST /api/faces/{face_id}/remove-from-cluster`) wird ein Gesicht mit einem Klick aus einem Personen-Cluster gelöst.
+   * **Namens-Konsolidierung:** Getrennte Cluster können per Cluster-Merge (`POST /api/faces/clusters/merge`) verschmolzen werden; alle Metadaten betroffener Archivbilder werden in Qdrant vollautomatisch synchronisiert.
 3. **Recht auf Löschung („Recht auf Vergessenwerden“, § 19 KDG / Art. 17 DSGVO):**
-   * **Punktgenaue API-Löschung & Revisionssicheres De-Accessioning:** Über den Endpunkt `DELETE /images/record?path=...` können einzelne Bildvektoren und alle damit verknüpften Gesichtsvektoren sofort und unwiderruflich aus Qdrant entfernt werden.
-   * **OAIS-konforme Vorab-Sicherung:** Das System sichert vor dem Löschen automatisch einen unveränderlichen Snapshot aller kryptographischen Hashes (SHA-256, SHA-512), Metadaten und die Rechtsgrundlage im Audit-Log (`record_deaccession_log`).
+   * **Punktgenaue API-Löschung & Revisionssicheres De-Accessioning:** Über den Endpunkt `DELETE /api/images/record?path=...` können einzelne Bildvektoren und alle damit verknüpften Gesichtsvektoren sofort und unwiderruflich aus Qdrant entfernt werden.
+   * **OAIS-konforme Vorab-Sicherung:** Das System sichert vor dem Löschen automatisch einen unveränderlichen Snapshot aller kryptographischen Hashes (SHA-256, SHA-512), Metadaten und die Rechtsgrundlage als Ereignis `DEACCESSION` in `audit_log` (via `record_deaccession_log`).
    * **Automatisches Pruning:** Wird ein Bild aus dem Dateisystem entfernt, bereinigt der Befehl `indexer.py --prune` oder der Endpunkt `POST /api/system/prune` alle verwaisten Vektoreinträge aus der Datenbank.
 4. **Recht auf Einschränkung der Verarbeitung (§ 20 KDG):**
    * Gezielter Ausschluss bestimmter Sammlungen oder Ordner von der Gesichtserkennung über `--skip-faces`.
 5. **Widerspruchsrecht & Biometrie-Bereinigung (§ 23 KDG / Art. 21 DSGVO):**
    * Betroffene Personen können der biometrischen Erfassung widersprechen. Über den Endpunkt `POST /api/faces/clusters/{cluster_id}/purge-biometrics` werden sämtliche Gesichtsvektoren dieser Person aus Qdrant gelöscht (`face_count = 0`) sowie zugehörige gecachte Gesichts-Crops in `.cache/thumbnails/` gezielt entfernt, während das historische Digitalisat zur Erfüllung des kirchlichen Dokumentationsauftrags erhalten bleibt.
 6. **Schutzfristen & Sperrvermerke für lebende Personen (§ 29 KDG):**
-   * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (`POST /faces/clusters/{id}/protection`) und Dokumentenebene (`POST /images/protection`) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt). Eine integrierte **KDG-Schutzfristen-Ampel** (`GET /api/archive/kdg/protection-traffic-light`) überwacht ablaufende Fristen proaktiv.
+   * Kuratoren können Sperrvermerke mit Datums-Embargo auf Personen- (`POST /api/faces/clusters/{id}/protection`) und Dokumentenebene (`POST /api/images/protection`) verhängen (z. B. 10 Jahre nach Tod oder 100 Jahre nach Geburt). Eine integrierte **KDG-Schutzfristen-Ampel** (`GET /api/archive/kdg/protection-traffic-light`) überwacht ablaufende Fristen proaktiv.
    * Gesperrte Personen und aktive Embargos werden für Lesesaal-Gäste (`viewer`) konsistent in Suche, Details, Geo, Netzwerk, OCR/Zweiblatt und Exporten ausgefiltert; direkte Zugriffe auf Scans, biometrische Vorschaubilder, IIIF-Endpunkte und PREMIS-Exporte werden strikt mit HTTP 403 Forbidden blockiert. Optional lassen sich Lesesaal-Abrufe rein virtuell mit einem Archiv-Wasserzeichen versehen (`VIEWER_WATERMARK_ENABLED`).
    * Das Web-Frontend arbeitet vollständig offline (inklusive lokaler Koordinaten-Kopie statt externer Karten-Links), verbirgt Demo-Schnell-Logins im Produktivbetrieb (`AUTH_DEMO_MODE=false`) und setzt im Lesesaal-Modus den lokalen Browser-Leuchttisch bei Abmeldung sowie nach Inaktivität automatisch zurück (Kiosk-Reset).
 
@@ -89,9 +89,9 @@ Sollten auf Fotografien lebende Personen abgebildet sein, stehen diesen die gese
 ## 5. Technische und organisatorische Maßnahmen (TOM, § 27 KDG / Art. 32 DSGVO)
 
 * **Zugangsbeschränkung & Berechtigungskonzept (RBAC):** Das System ist für den internen Einsatz konzipiert; kein offener, unauthentifizierter Zugang aus dem öffentlichen Internet. Rollentrennung in `viewer` (Lesesaal), `curator` (Archivar) und `admin` (IT-Leitung).
-* **Kryptografische Passwort- & Session-Sicherheit:** Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (`app/core/auth.py`), HttpOnly- und SameSite-geschützte Session-Cookies (`session_id`, im HTTPS-Betrieb mit `AUTH_COOKIE_SECURE=true`) zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.
+* **Kryptografische Passwort- & Session-Sicherheit:** Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (`app/core/auth.py`, Mindestlänge 12 Zeichen), HttpOnly- und SameSite-geschützte Session-Cookies (`session_id`, im HTTPS-Betrieb mit `AUTH_COOKIE_SECURE=true`), Sitzungsdauer `AUTH_SESSION_EXPIRE_HOURS=24` sowie Brute-Force-Rate-Limiting (`AUTH_LOGIN_MAX_ATTEMPTS=5`, `AUTH_LOGIN_LOCKOUT_SECONDS=60`, HTTP 429).
 * **Sicherheit der Pfade, XML & Air-Gap:** Striktes Verbot von Pfad-Traversierungen (`../`); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von `validate_safe_image_path` abgewiesen (`ALLOW_DYNAMIC_MOUNT_DIRS=false` als Standard). XML-Verarbeitung nutzt `defusedxml` gegen XXE-/Entity-Bombs. Mit `AIR_GAP_MODE=true` werden automatische KI-Modell-Downloads unterbunden (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).
-* **WORM-Schreibschutz für Master-Scans (`ARCHIVE_READ_ONLY_MASTERS = True`):** Das System greift strikt lesend auf die Originalscans zu. Destruktive Modifikationen sind verboten; Bildoptimierungen, Kacheln und Drehungen erfolgen rein mathematisch (virtuell) ohne Bitstream-Änderung.
+* **WORM-Schreibschutz für Master-Scans (`ARCHIVE_READ_ONLY_MASTERS = True`):** Das System greift strikt lesend auf die Originalscans zu (`ALLOW_PHYSICAL_MASTER_ROTATION=false`). Destruktive Modifikationen sind verboten; Bildoptimierungen, Kacheln und Drehungen erfolgen rein mathematisch (virtuell) ohne Bitstream-Änderung.
 * **CORS-Einschränkung:** Das Backend beschränkt Web-Aufrufe strikt auf die in `CORS_ORIGINS` definierten Domains.
 * **Sichere Hash-Speicherung im Cache:** Temporäre Bild-Thumbnails werden unter MD5-Hash-Namen abgelegt, um Rückschlüsse im Cache zu minimieren.
 * **Kuratierte Namensvergabe:** Klarnamen werden nicht automatisiert zugewiesen, sondern bedürfen der manuellen Verifikation durch das Archivpersonal.
@@ -118,11 +118,21 @@ Um den Anforderungen an den Schutz besonderer Kategorien personenbezogener Daten
 
 1. **Revisionssicheres Audit-Logging & Behörden-Export:**  
    Sicherheits- und datenschutzrelevante Ereignisse (Löschen von Einträgen nach § 19 KDG, Biometrie-Purges nach § 23 KDG, Festlegung von Schutzfristen nach § 29 KDG, Integritätsabweichungen) werden im SQLite-Audit-Log (`audit_log`) unveränderlich mit Zeitstempel und Benutzeridentität protokolliert.  
-   Über den Endpunkt `GET /system/audit-log/export` kann das Protokoll jederzeit als **JSON** oder **CSV** für Datenschutzprüfungen heruntergeladen werden.
+   Über den Endpunkt `GET /api/system/audit-log/export` kann das Protokoll jederzeit als **JSON** oder **CSV** für Datenschutzprüfungen heruntergeladen werden.
 2. **Duale Checksummen nach Nestor / DIN 31644:**  
    Zur Vorbeugung von Bit-Rot und zur kryptografischen Beweissicherung werden alle Archivmaster synchron mit **SHA-256** und **SHA-512** in einem speicherschonenden I/O-Pass verifiziert.
 3. **Autonomer Fixity-Heartbeat-Scheduler (`FixityService`):**  
    Überwacht kontinuierlich im Hintergrund (`FIXITY_AUTO_AUDIT_INTERVAL_HOURS`) die Datenintegrität großer Bestände mittels performantem Transaktions-Batching.
 4. **Standardkonformer PREMIS 3.0 Export:**  
    Ermöglicht den lückenlosen Nachweis der langfristigen Unversehrtheit und Authentizität digitaler Archivbestände nach ISO 14721 gegenüber staatlichen und kirchlichen Aufsichtsbehörden.
+
+---
+
+## 8. Mitgeltende Compliance-Dokumente (PSO-Paket)
+
+* [Verzeichnis von Verarbeitungstätigkeiten (§ 31 KDG / Art. 30 DSGVO)](docs/pso/vvt_kdg31.md)
+* [DSFA-Schwellwertanalyse & Folgenabschätzung (§ 35 KDG / Art. 35 DSGVO)](docs/pso/dsfa_kdg35.md)
+* [Lösch- & Aufbewahrungskonzept](docs/pso/loesch_aufbewahrungskonzept.md)
+* [Betriebs- & Incident-Runbook](docs/pso/betriebs_incident_runbook.md)
+* [Prüfbericht Sicherheit & RBAC-Tests](docs/pso/pruefbericht_sicherheit_rbac.md)
 

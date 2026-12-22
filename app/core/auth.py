@@ -300,19 +300,20 @@ def ensure_item_accessible(
 
 
 def _cli_main() -> None:
-    """CLI-Helfer zur sicheren Anlage eines initialen Administrator-Kontos."""
+    """CLI-Helfer zur sicheren Anlage eines initialen Administrator-Kontos und für Notfall-Passwort-Resets."""
     import argparse
     import getpass
     from app.services.metadata_db import metadata_db
 
-    parser = argparse.ArgumentParser(description="Benutzer-Bootstrap für das Historische Bildarchiv")
+    parser = argparse.ArgumentParser(description="Benutzer-Bootstrap und Notfall-Reset für das Historische Bildarchiv")
     parser.add_argument("--create-admin", action="store_true", help="Legt ein neues Administrator-Konto an")
+    parser.add_argument("--reset-password", action="store_true", help="Setzt das Passwort eines bestehenden Kontos zurück und invalidiert aktive Sessions")
     parser.add_argument("--username", default="admin", help="Benutzername (Standard: admin)")
     parser.add_argument("--password", default=None, help="Passwort (falls weggelassen, interaktive Eingabe)")
     parser.add_argument("--display-name", default="Archiv-Administrator", help="Anzeigename")
     args = parser.parse_args()
 
-    if not args.create_admin:
+    if not args.create_admin and not args.reset_password:
         parser.print_help()
         return
 
@@ -320,26 +321,55 @@ def _cli_main() -> None:
     if not username:
         raise SystemExit("Fehler: Benutzername darf nicht leer sein.")
 
-    if metadata_db.get_user_by_username(username):
-        raise SystemExit(f"Fehler: Benutzer '{username}' existiert bereits.")
+    if args.create_admin:
+        if metadata_db.get_user_by_username(username):
+            raise SystemExit(f"Fehler: Benutzer '{username}' existiert bereits.")
 
-    password = args.password
-    if not password:
-        password = getpass.getpass(f"Passwort für Administrator '{username}': ")
-        confirm = getpass.getpass("Passwort wiederholen: ")
-        if password != confirm:
-            raise SystemExit("Fehler: Passwörter stimmen nicht überein.")
+        password = args.password
+        if not password:
+            password = getpass.getpass(f"Passwort für Administrator '{username}': ")
+            confirm = getpass.getpass("Passwort wiederholen: ")
+            if password != confirm:
+                raise SystemExit("Fehler: Passwörter stimmen nicht überein.")
 
-    if not password or len(password) < MIN_PASSWORD_LENGTH:
-        raise SystemExit(f"Fehler: Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen lang sein.")
+        if not password or len(password) < MIN_PASSWORD_LENGTH:
+            raise SystemExit(f"Fehler: Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen lang sein.")
 
-    user_id = metadata_db.create_user(
-        username=username,
-        password_hash=hash_password(password),
-        role=Role.ADMIN.value,
-        display_name=args.display_name,
-    )
-    print(f"Administrator '{username}' erfolgreich angelegt (ID: {user_id}).")
+        user_id = metadata_db.create_user(
+            username=username,
+            password_hash=hash_password(password),
+            role=Role.ADMIN.value,
+            display_name=args.display_name,
+        )
+        print(f"Administrator '{username}' erfolgreich angelegt (ID: {user_id}).")
+        return
+
+    if args.reset_password:
+        user_dict = metadata_db.get_user_by_username(username)
+        if not user_dict:
+            raise SystemExit(f"Fehler: Benutzer '{username}' existiert nicht.")
+
+        password = args.password
+        if not password:
+            password = getpass.getpass(f"Neues Passwort für Benutzer '{username}': ")
+            confirm = getpass.getpass("Neues Passwort wiederholen: ")
+            if password != confirm:
+                raise SystemExit("Fehler: Passwörter stimmen nicht überein.")
+
+        if not password or len(password) < MIN_PASSWORD_LENGTH:
+            raise SystemExit(f"Fehler: Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen lang sein.")
+
+        user_id = user_dict["id"]
+        metadata_db.update_user(user_id, password_hash=hash_password(password))
+        metadata_db.delete_user_sessions(user_id)
+        metadata_db.add_audit_log(
+            action="ADMIN_CLI_PASSWORD_RESET",
+            target_type="USER",
+            target_id=username,
+            details={"reason": "CLI emergency password reset", "sessions_invalidated": True},
+            operator="cli_admin",
+        )
+        print(f"Passwort für Benutzer '{username}' zurückgesetzt; alle aktiven Sessions wurden invalidiert.")
 
 
 if __name__ == "__main__":

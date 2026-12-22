@@ -1,9 +1,9 @@
 # PSO-Freigabe-Audit & Roadmap (`Bildersuche`)
 
 **Stand:** 22.12.2026  
-**Referenz-Commit:** `31eb000` (`main`)  
-**Teststatus:** 146 Tests grün (`.venv/bin/pytest -q`, inkl. `tests/test_phase2_hardening.py`, `tests/test_phase3_ops_and_compliance.py` & `tests/test_rbac_and_auth.py`)  
-**Gesamtstatus:** 🟡 **In Arbeit – Phasen 1–3 erledigt, Phase 4 offen**
+**Referenz-Commit:** `903d353` (`main` + Phase-4-Abschluss)  
+**Teststatus:** 149 Tests grün (`.venv/bin/pytest -q`, inkl. `tests/test_phase2_hardening.py`, `tests/test_phase3_ops_and_compliance.py`, `tests/test_phase4_pso_package.py` & `tests/test_rbac_and_auth.py`)  
+**Gesamtstatus:** 🟢 **Phasen 1–4 abgeschlossen – bereit für Build-Host-CVE-Scan & PSO-Einreichung**
 
 ---
 
@@ -106,14 +106,15 @@ Nach Integration des aktuellen `origin/main`-Stands (`e8e6e67`) sowie Abschluss 
 
 ---
 
-### Phase 4: PSO-Einreichungspaket finalisieren — *Priorität: Vor Versand*
+### Phase 4: PSO-Einreichungspaket finalisieren — ✅ Erledigt
 
-- [ ] Aktualisiertes **[freigabe_it_datenschutz.md](freigabe_it_datenschutz.md)** & **[datenschutz.md](datenschutz.md)** (100 % deckungsgleich mit Code & Konfiguration).
-- [ ] **Verzeichnis von Verarbeitungstätigkeiten (VVT)** nach § 31 KDG / Art. 30 DSGVO.
-- [ ] **DSFA-Schwellwertanalyse / Datenschutz-Folgenabschätzung** nach § 35 KDG / Art. 35 DSGVO (insbesondere für optionale biometrische Gesichtserkennung).
-- [ ] **Lösch- & Aufbewahrungskonzept** (Fristen für `audit_log`, abgelaufene `sessions`, `.cache/`, Backups).
-- [ ] **Betriebs- & Incident-Runbook** (Bitrot-Alarm, Passwort-Reset, Offline-Security-Updates, Backup-/Restore-Testprotokoll).
-- [ ] **Nachweis der Sicherheits- & RBAC-Tests** inkl. SBOM und aktuellem Schwachstellen-Scan-Protokoll.
+- [x] Aktualisiertes **[freigabe_it_datenschutz.md](freigabe_it_datenschutz.md)** & **[datenschutz.md](datenschutz.md)** (100 % deckungsgleich mit Code & Konfiguration: TLS-Reverse-Proxy-Architektur, `vis-network`, `400 MP`, `audit_log`/`DEACCESSION`, konsistente `/api/...`-Pfade, Session-/Lockout-/WORM-Parameter, Verweise auf `docs/pso/*`; HTML via `generate_docs_html.py` neu generiert).
+- [x] **Verzeichnis von Verarbeitungstätigkeiten (VVT)** nach § 31 KDG / Art. 30 DSGVO: **[docs/pso/vvt_kdg31.md](docs/pso/vvt_kdg31.md)** (VVT-01 bis VVT-06).
+- [x] **DSFA-Schwellwertanalyse / Datenschutz-Folgenabschätzung** nach § 35 KDG / Art. 35 DSGVO: **[docs/pso/dsfa_kdg35.md](docs/pso/dsfa_kdg35.md)** (Betriebsmodus A ohne Biometrie vs. Betriebsmodus B mit optionaler Biometrie, Risikomatrix & Auflagen).
+- [x] **Lösch- & Aufbewahrungskonzept**: **[docs/pso/loesch_aufbewahrungskonzept.md](docs/pso/loesch_aufbewahrungskonzept.md)** (Fristen für `sessions`, `users`, `audit_log`/`DEACCESSION`, `.cache/`, Backups 7d/4w, Qdrant/SQLite & Kiosk-`localStorage`).
+- [x] **Betriebs- & Incident-Runbook**: **[docs/pso/betriebs_incident_runbook.md](docs/pso/betriebs_incident_runbook.md)** (SOP-1 Bitrot/Fixity, SOP-2 Passwort-Reset inkl. neuem CLI-Befehl `python -m app.core.auth --reset-password`, SOP-3 Offline-Updates, SOP-4 Backup-/Restore-Testprotokoll, SOP-5 § 33 KDG Incident-Meldung).
+- [x] **Nachweis der Sicherheits- & RBAC-Tests** inkl. SBOM und aktuellem Scan-Protokoll: **[docs/pso/pruefbericht_sicherheit_rbac.md](docs/pso/pruefbericht_sicherheit_rbac.md)** sowie Phase-4-Regressionstests **`tests/test_phase4_pso_package.py`**.
+- *(Offener externer Schritt vor Versand: einmaliger CVE-Datenbank-Abgleich `./scripts/security_scan.sh` auf einem Build-Host mit `pip-audit` und `trivy`, siehe [sbom/SECURITY_SCAN.md](sbom/SECURITY_SCAN.md)).*
 
 ---
 
