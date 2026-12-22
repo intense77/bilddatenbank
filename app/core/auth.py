@@ -62,15 +62,20 @@ class LoginResponse(BaseModel):
     expires_at: str
 
 
+# Passwort-Hashing & Passwort-Richtlinie (OWASP-Empfehlung: 600.000 Iterationen PBKDF2-HMAC-SHA256)
+PBKDF2_ITERATIONS = 600_000
+MIN_PASSWORD_LENGTH = 12
+
+
 class UserCreateRequest(BaseModel):
     username: str
-    password: str
+    password: str = Field(..., min_length=MIN_PASSWORD_LENGTH)
     role: Role = Role.CURATOR
     display_name: Optional[str] = None
 
 
 class UserUpdateRequest(BaseModel):
-    password: Optional[str] = None
+    password: Optional[str] = Field(default=None, min_length=MIN_PASSWORD_LENGTH)
     role: Optional[Role] = None
     display_name: Optional[str] = None
     is_active: Optional[bool] = None
@@ -81,9 +86,20 @@ def hash_password(password: str, salt: Optional[bytes] = None) -> str:
     """Erzeugt einen sicheren PBKDF2-Hash mit zufälligem 16-Byte-Salt."""
     if salt is None:
         salt = os.urandom(16)
-    iterations = 100_000
+    iterations = PBKDF2_ITERATIONS
     derived = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return f"pbkdf2:sha256:{iterations}:{salt.hex()}:{derived.hex()}"
+
+
+def password_needs_rehash(hashed: str) -> bool:
+    """Prüft, ob ein gespeicherter PBKDF2-Hash veraltet ist (< PBKDF2_ITERATIONS)."""
+    try:
+        parts = hashed.split(":")
+        if len(parts) != 5 or parts[0] != "pbkdf2" or parts[1] != "sha256":
+            return True
+        return int(parts[2]) < PBKDF2_ITERATIONS
+    except Exception:
+        return True
 
 
 def verify_password(password: str, hashed: str) -> bool:
@@ -314,8 +330,8 @@ def _cli_main() -> None:
         if password != confirm:
             raise SystemExit("Fehler: Passwörter stimmen nicht überein.")
 
-    if not password or len(password) < 8:
-        raise SystemExit("Fehler: Passwort muss mindestens 8 Zeichen lang sein.")
+    if not password or len(password) < MIN_PASSWORD_LENGTH:
+        raise SystemExit(f"Fehler: Passwort muss mindestens {MIN_PASSWORD_LENGTH} Zeichen lang sein.")
 
     user_id = metadata_db.create_user(
         username=username,

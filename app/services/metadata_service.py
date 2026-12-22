@@ -1,7 +1,7 @@
 import hashlib
 import json
 import logging
-import xml.etree.ElementTree as ET
+import defusedxml.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 from PIL import Image, ExifTags, IptcImagePlugin

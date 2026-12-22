@@ -197,7 +197,8 @@
     <article>
 <h1 id="lizenzubersicht-drittanbieter-lizenzen">Lizenzübersicht &amp; Drittanbieter-Lizenzen</h1>
 <p><strong>Projekt:</strong> Lokales Bildarchiv-Suchsystem für historische Bestände (GLAM)<br />
-<strong>Stand:</strong> Oktober 2026</p>
+<strong>Version:</strong> 2.0.0<br />
+<strong>Stand:</strong> Dezember 2026</p>
 <p>Dieses Dokument bietet eine vollständige Übersicht über die im System eingesetzten Software-Bibliotheken, Frameworks und vortrainierten KI-Modelle sowie deren lizenzrechtliche Rahmenbedingungen.</p>
 <hr />
 <h2 id="1-software-bibliotheken-frameworks">1. Software-Bibliotheken &amp; Frameworks</h2>
@@ -272,16 +273,34 @@
 <td style="text-align: left;"><a href="https://github.com/mlfoundations/open_clip">github.com/mlfoundations/open_clip</a></td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>ONNX Runtime (GPU)</strong></td>
+<td style="text-align: left;"><strong>timm</strong></td>
+<td style="text-align: left;">Apache 2.0</td>
+<td style="text-align: left;">Vision-Backbone-Bibliothek (Abhängigkeit von OpenCLIP)</td>
+<td style="text-align: left;"><a href="https://github.com/huggingface/pytorch-image-models">github.com/huggingface/pytorch-image-models</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>huggingface_hub</strong></td>
+<td style="text-align: left;">Apache 2.0</td>
+<td style="text-align: left;">Modell-Cache-Verwaltung (im <code>AIR_GAP_MODE=true</code> strikt offline)</td>
+<td style="text-align: left;"><a href="https://github.com/huggingface/huggingface_hub">github.com/huggingface/huggingface_hub</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>ONNX Runtime</strong></td>
 <td style="text-align: left;">MIT License</td>
-<td style="text-align: left;">Leistungsoptimierte Inferenz-Engine für Gesichtsmodelle</td>
+<td style="text-align: left;">Leistungsoptimierte Inferenz-Engine für Gesichtsmodelle (optional <code>onnxruntime-gpu</code>)</td>
 <td style="text-align: left;"><a href="https://onnxruntime.ai/">onnxruntime.ai</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>InsightFace</strong></td>
 <td style="text-align: left;">Non-Commercial / MIT</td>
-<td style="text-align: left;">Gesichtslokalisierung (RetinaFace) &amp; Extraktion</td>
+<td style="text-align: left;">Optionale Gesichtslokalisierung (RetinaFace) &amp; Extraktion (Opt-in)</td>
 <td style="text-align: left;"><a href="https://github.com/deepinsight/insightface">github.com/deepinsight/insightface</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Tesseract OCR (5.x) &amp; <code>tessdata</code></strong></td>
+<td style="text-align: left;">Apache 2.0</td>
+<td style="text-align: left;">Lokale OCR/HTR (<code>deu</code>, <code>deu_latf</code>/<code>frk</code>, <code>eng</code>, <code>lat</code>, <code>osd</code>)</td>
+<td style="text-align: left;"><a href="https://github.com/tesseract-ocr/tesseract">github.com/tesseract-ocr/tesseract</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Pillow (PIL)</strong></td>
@@ -296,10 +315,58 @@
 <td style="text-align: left;"><a href="https://numpy.org/">numpy.org</a></td>
 </tr>
 <tr>
+<td style="text-align: left;"><strong>SciPy</strong></td>
+<td style="text-align: left;">BSD 3-Clause</td>
+<td style="text-align: left;">Wissenschaftliche Numerik &amp; Bildanalyse-Hilfsfunktionen</td>
+<td style="text-align: left;"><a href="https://scipy.org/">scipy.org</a></td>
+</tr>
+<tr>
 <td style="text-align: left;"><strong>Scikit-learn</strong></td>
 <td style="text-align: left;">BSD 3-Clause</td>
 <td style="text-align: left;">DBSCAN-Clustering für Personengruppierung</td>
 <td style="text-align: left;"><a href="https://scikit-learn.org/">scikit-learn.org</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>scikit-image</strong></td>
+<td style="text-align: left;">BSD 3-Clause</td>
+<td style="text-align: left;">Bildvorverarbeitung (z. B. Sauvola-Binarisierung für OCR)</td>
+<td style="text-align: left;"><a href="https://scikit-image.org/">scikit-image.org</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>OpenCV (<code>opencv-python</code>)</strong></td>
+<td style="text-align: left;">Apache 2.0</td>
+<td style="text-align: left;">Bildverarbeitung &amp; Vorverarbeitung für OCR/Gesichtserkennung</td>
+<td style="text-align: left;"><a href="https://opencv.org/">opencv.org</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>piexif</strong></td>
+<td style="text-align: left;">MIT License</td>
+<td style="text-align: left;">Lesen/Schreiben von EXIF-Metadaten (inkl. Fallback-Rotation)</td>
+<td style="text-align: left;"><a href="https://github.com/hMatoba/Piexif">github.com/hMatoba/Piexif</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>ImageHash</strong></td>
+<td style="text-align: left;">BSD 2-Clause</td>
+<td style="text-align: left;">Perzeptuelles Hashing zur Duplikat- und Ähnlichkeitserkennung</td>
+<td style="text-align: left;"><a href="https://github.com/JohannesBuchner/imagehash">github.com/JohannesBuchner/imagehash</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>defusedxml</strong></td>
+<td style="text-align: left;">PSFL 2.0</td>
+<td style="text-align: left;">XXE-/Entity-Bomb-sicheres XML-Parsing (EAD/LIDO/XMP/Findbuch)</td>
+<td style="text-align: left;"><a href="https://github.com/tiran/defusedxml">github.com/tiran/defusedxml</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>ReportLab</strong></td>
+<td style="text-align: left;">BSD License</td>
+<td style="text-align: left;">Optionale PDF-Erzeugung für Export-/Berichtsausgaben</td>
+<td style="text-align: left;"><a href="https://www.reportlab.com/">www.reportlab.com</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>jpegtran / libjpeg-turbo</strong></td>
+<td style="text-align: left;">IJG / BSD 3-Clause / Zlib</td>
+<td style="text-align: left;">Optionales System-Binary für verlustfreie physische JPEG-Rotation</td>
+<td style="text-align: left;"><a href="https://libjpeg-turbo.org/">libjpeg-turbo.org</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>SQLite (sqlite3)</strong></td>
@@ -320,6 +387,12 @@
 <td style="text-align: left;"><a href="https://fengyuanchen.github.io/cropperjs/">fengyuanchen.github.io/cropperjs</a></td>
 </tr>
 <tr>
+<td style="text-align: left;"><strong>vis-network</strong></td>
+<td style="text-align: left;">Apache 2.0 / MIT</td>
+<td style="text-align: left;">Lokale Netzwerk- &amp; Beziehungsgraph-Visualisierung (<code>static/vis-network.min.js</code>)</td>
+<td style="text-align: left;"><a href="https://visjs.github.io/vis-network/">visjs.github.io/vis-network</a></td>
+</tr>
+<tr>
 <td style="text-align: left;"><strong>Tailwind CSS</strong></td>
 <td style="text-align: left;">MIT License</td>
 <td style="text-align: left;">Lokales Standalone-CSS (100 % offline, kein CDN)</td>
@@ -336,6 +409,12 @@
 <td style="text-align: left;">MIT License</td>
 <td style="text-align: left;">Testframework &amp; asynchrone Testausführung</td>
 <td style="text-align: left;"><a href="https://pytest.org/">pytest.org</a></td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>httpx</strong></td>
+<td style="text-align: left;">BSD 3-Clause</td>
+<td style="text-align: left;">HTTP-Client (TestClient &amp; API-Prüfungen)</td>
+<td style="text-align: left;"><a href="https://www.python-httpx.org/">www.python-httpx.org</a></td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Python-Markdown</strong></td>
@@ -360,6 +439,8 @@
 <li>Die vortrainierten Modellgewichte von InsightFace (Paket <code>buffalo_l</code> mit RetinaFace &amp; ArcFace) werden von den Autoren unter einer <strong>nicht-kommerziellen Lizenz für Forschung, Bildung und Gemeinnützigkeit</strong> bereitgestellt.</li>
 <li><strong>Museen, kirchliche Einrichtungen, öffentliche Archive und Kulturprojekte:</strong> Die interne Erschließung und Nutzung im Rahmen des öffentlichen Kultur- und Bildungsauftrags fällt unter die freie, nicht-kommerzielle Nutzung.</li>
 <li><strong>Gewerbliche Weitervermarktung:</strong> Sollte das System in einem kommerziellen Produkt weiterverkauft oder gewerblich betrieben werden, ist entweder eine kommerzielle Lizenz bei den InsightFace-Autoren anzufragen oder das Modell durch ein vollständig unter Apache 2.0 / MIT lizenziertes Modell (z. B. FaceNet oder MagFace) zu ersetzen.</li>
+<li><strong>Optionale Abgrenzung im Produktivbetrieb:</strong> Die Gesichtserkennung ist als <strong>optionales Opt-in-Modul</strong> umgesetzt und standardmäßig deaktiviert (<code>ENABLE_FACE_RECOGNITION=false</code>). Die semantische Bildsuche (OpenCLIP), OCR/HTR (Tesseract), IIIF, Thesaurus, Export- und Bestandserhaltungsfunktionen sind vollständig ohne InsightFace nutzbar.</li>
+<li><strong>Vor der PSO-Freigabe:</strong> Die Einordnung der Einrichtung als nicht-kommerzielle Kultur-/Archivinstitution sollte im Freigabeprotokoll explizit bestätigt oder das InsightFace-Modul dauerhaft deaktiviert bleiben.</li>
 </ul>
 <hr />
 <h2 id="3-lizenzierung-dieses-projekt-quellcodes">3. Lizenzierung dieses Projekt-Quellcodes</h2>
@@ -545,9 +626,58 @@ Commercial redistribution, commercial deployment, or commercial services utilizi
 the pre-trained model weights are strictly prohibited without an explicit commercial
 license from the InsightFace project authors.
 </code></pre>
+<h3 id="g-bsd-2-clause-license">G. BSD 2-Clause License</h3>
+<p><em>Betrifft: ImageHash</em></p>
+<pre><code class="language-text">Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS &quot;AS IS&quot;
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+</code></pre>
+<h3 id="h-python-software-foundation-license-version-2-psfl-20">H. Python Software Foundation License Version 2 (PSFL 2.0)</h3>
+<p><em>Betrifft: defusedxml</em></p>
+<pre><code class="language-text">PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
+
+1. This LICENSE AGREEMENT is between the Python Software Foundation (&quot;PSF&quot;), and
+   the Individual or Organization (&quot;Licensee&quot;) accessing and otherwise using this
+   software in source or binary form and its associated documentation.
+2. Subject to the terms and conditions of this License Agreement, PSF hereby
+   grants Licensee a nonexclusive, royalty-free, world-wide license to reproduce,
+   analyze, test, perform and/or display publicly, prepare derivative works,
+   distribute, and otherwise use the Software alone or in any derivative version,
+   provided, however, that PSF's License Agreement and notice of copyright are
+   retained.
+3. THE SOFTWARE IS PROVIDED &quot;AS IS&quot; WITHOUT ANY WARRANTY OF ANY KIND.
+</code></pre>
+<h3 id="i-ijg-libjpeg-turbo-licenses-modified-bsd-3-clause-zlib">I. IJG / libjpeg-turbo Licenses (Modified BSD 3-Clause &amp; zlib)</h3>
+<p><em>Betrifft: optionales System-Binary <code>jpegtran</code> (<code>libjpeg-turbo</code>)</em></p>
+<pre><code class="language-text">libjpeg-turbo is covered by three compatible BSD-style open source licenses:
+- The IJG (Independent JPEG Group) License (core libjpeg)
+- The Modified (3-clause) BSD License (TurboJPEG / SIMD extensions)
+- The zlib License (SIMD code portions)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the corresponding copyright notices and disclaimers
+are retained. The software is provided &quot;as is&quot; without warranty of any kind.
+</code></pre>
     </article>
     <footer>
-      <span>Historisches Bildarchiv &bull; Stand: Oktober 2026</span>
+      <span>Historisches Bildarchiv &bull; Stand: Dezember 2026</span>
       <span>100 % Lokale KI &bull; Datensparsamkeit nach DSGVO</span>
     </footer>
   </div>

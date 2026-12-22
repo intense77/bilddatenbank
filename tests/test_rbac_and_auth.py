@@ -23,7 +23,7 @@ def test_password_hashing():
     """Prüft sicheres PBKDF2-Passwort-Hashing mit Salt."""
     pw = "Geheim123!"
     hashed = hash_password(pw)
-    assert hashed.startswith("pbkdf2:sha256:100000:")
+    assert hashed.startswith("pbkdf2:sha256:600000:")
     assert verify_password(pw, hashed) is True
     assert verify_password("FalschesPasswort", hashed) is False
 
@@ -205,6 +205,11 @@ def test_endpoint_protection_by_roles(tmp_path, auth_headers):
     finally:
         app.dependency_overrides.pop(get_qdrant_service, None)
         test_img.unlink(missing_ok=True)
+        test_img.with_suffix(".xmp").unlink(missing_ok=True)
+        mirror_root = Path("data/xmp_sidecars")
+        if mirror_root.exists():
+            for sidecar in mirror_root.rglob("test_rbac_img.xmp"):
+                sidecar.unlink(missing_ok=True)
 
 
 def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path, auth_headers):
@@ -274,6 +279,11 @@ def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path, auth_headers):
     finally:
         app.dependency_overrides.pop(get_qdrant_service, None)
         test_img.unlink(missing_ok=True)
+        test_img.with_suffix(".xmp").unlink(missing_ok=True)
+        mirror_root = Path("data/xmp_sidecars")
+        if mirror_root.exists():
+            for sidecar in mirror_root.rglob("test_rbac_img.xmp"):
+                sidecar.unlink(missing_ok=True)
 
 
 def test_kdg_section_11_cluster_filtering_for_viewer(auth_headers):

@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     )
 
     PROJECT_NAME: str = "Historisches Bildarchiv Suchsystem"
-    VERSION: str = "0.1.0"
+    VERSION: str = "2.0.0"
     DEBUG: bool = False
 
     # Qdrant Vektordatenbank
@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     # Datenverzeichnis für historische Bilder
     ARCHIVE_DATA_DIR: str = "./data"
     ALLOWED_IMAGE_DIRS: list[str] = ["./data"]
+    ALLOW_DYNAMIC_MOUNT_DIRS: bool = Field(
+        default=False,
+        description="Wenn True, werden /media, /mnt und /run/user/<uid>/gvfs automatisch als erlaubte Bildverzeichnisse akzeptiert. Standardmäßig False (strikte Allowlist via ALLOWED_IMAGE_DIRS)."
+    )
     THUMBNAIL_CACHE_DIR: str = "./.cache/thumbnails"
     MAX_THUMBNAIL_CACHE_MB: int = Field(
         default=5000,
@@ -82,6 +86,18 @@ class Settings(BaseSettings):
     MAX_IIIF_CACHE_MB: int = Field(
         default=5000,
         description="Maximale Größe des IIIF-Tile-Caches in Megabyte (Standard: 5.000 MB = 5 GB). Bei Überschreitung greift automatische LRU-Bereinigung."
+    )
+    IIIF_MAX_RENDER_DIM: int = Field(
+        default=4096,
+        description="Maximale Kantenlänge (Pixel) einer gerenderten IIIF-Kachel (OOM-Schutz)."
+    )
+    IIIF_MAX_RENDER_PIXELS: int = Field(
+        default=16_777_216,
+        description="Maximale Pixelanzahl (Breite x Höhe) einer gerenderten IIIF-Kachel (OOM-Schutz, Standard: 16 MP)."
+    )
+    IIIF_RIGHTS_URI: str = Field(
+        default="https://rightsstatements.org/vocab/CNE/1.0/",
+        description="Standard-Rechte-URI (z. B. RightsStatements.org oder Creative Commons) für IIIF info.json und Presentation 3.0 Manifeste."
     )
     MAX_UPLOAD_FILE_MB: int = Field(
         default=250,
@@ -96,6 +112,28 @@ class Settings(BaseSettings):
     ARCHIVE_READ_ONLY_MASTERS: bool = Field(
         default=True,
         description="Erzwingt Bitstream Preservation ('Never touch the master!'). Blockiert physische In-Place-Modifikationen der Originalscans und erzwingt virtuelle, non-destruktive Transformationen."
+    )
+    ALLOW_PHYSICAL_MASTER_ROTATION: bool = Field(
+        default=False,
+        description="Explizites Admin-Opt-In für physische In-Place-Rotation (virtual=False). Nur wirksam wenn ARCHIVE_READ_ONLY_MASTERS=False."
+    )
+
+    # Air-Gap / Offline-Betrieb für lokale KI-Modelle
+    AIR_GAP_MODE: bool = Field(
+        default=False,
+        description="Erzwingt strikten Offline-/Air-Gap-Betrieb (HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, keine automatischen Modell-Downloads)."
+    )
+    CLIP_CACHE_DIR: Optional[str] = Field(
+        default=None,
+        description="Optionales lokales Cache-Verzeichnis für OpenCLIP-Modelle."
+    )
+    CLIP_LOCAL_WEIGHTS_PATH: Optional[str] = Field(
+        default=None,
+        description="Optionaler lokaler Pfad zu OpenCLIP-Gewichtsdateien für Air-Gap-Betrieb."
+    )
+    INSIGHTFACE_MODEL_ROOT: Optional[str] = Field(
+        default=None,
+        description="Optionales lokales Wurzelverzeichnis für InsightFace-Modelle."
     )
     MAX_IMAGE_PIXELS: Optional[int] = Field(
         default=400_000_000,
@@ -132,6 +170,10 @@ class Settings(BaseSettings):
 
     # Sicherheit & CORS
     CORS_ORIGINS: list[str] = ["http://localhost:8000", "http://127.0.0.1:8000"]
+    TRUSTED_PROXY_HOSTS: list[str] = Field(
+        default=["127.0.0.1", "::1"],
+        description="Liste vertrauenswürdiger Reverse-Proxy-IPs, deren X-Forwarded-Host/-Proto Header akzeptiert werden."
+    )
 
     # KDG-konforme Authentifizierung & Rollenverwaltung (RBAC)
     AUTH_ENABLED: bool = Field(default=True, description="Aktiviert die rollenbasierte Zugriffskontrolle (RBAC)")

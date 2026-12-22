@@ -198,7 +198,7 @@
 <h1 id="freigabedokument-fur-it-sicherheit-datenschutz">Freigabedokument für IT-Sicherheit &amp; Datenschutz</h1>
 <p><strong>Dokument-ID:</strong> FREIGABE-IT-DS-2026-01<br />
 <strong>Projekt:</strong> Lokales Bildarchiv-Suchsystem &amp; KI-Assistenz für historische Sammlungen<br />
-<strong>Version:</strong> 2.0 (Stand: Oktober 2026)<br />
+<strong>Version:</strong> 2.0.0 (Stand: Dezember 2026)<br />
 <strong>Zielgruppe:</strong> IT-Leitung, Informationssicherheitsbeauftragte (ISB / CISO), Datenschutzbeauftragte (DSB / DDSB nach KDG)<br />
 <strong>Status:</strong> Zur Prüfung &amp; formalen Freigabe  </p>
 <hr />
@@ -287,20 +287,36 @@
 </thead>
 <tbody>
 <tr>
-<td style="text-align: left;"><strong>FastAPI Webserver</strong></td>
-<td style="text-align: left;"><code>8000</code></td>
-<td style="text-align: left;">HTTP / TCP</td>
-<td style="text-align: left;"><code>0.0.0.0</code> oder <code>127.0.0.1</code></td>
+<td style="text-align: left;"><strong>TLS Reverse-Proxy (Nginx / Caddy)</strong></td>
+<td style="text-align: left;"><code>443</code></td>
+<td style="text-align: left;">HTTPS / TLS 1.2–1.3</td>
+<td style="text-align: left;">Server-IP</td>
 <td style="text-align: left;">Internes Archivnetz</td>
-<td style="text-align: left;">Benutzeroberfläche, REST-API, IIIF-Dienst</td>
+<td style="text-align: left;">Produktivzugriff (Vorlagen unter <code>deploy/nginx-bildersuche.conf</code> &amp; <code>deploy/Caddyfile</code>)</td>
 </tr>
 <tr>
-<td style="text-align: left;"><strong>Qdrant Vektor-DB</strong></td>
+<td style="text-align: left;"><strong>FastAPI Webserver (<code>systemd</code>)</strong></td>
+<td style="text-align: left;"><code>8000</code></td>
+<td style="text-align: left;">HTTP / TCP</td>
+<td style="text-align: left;"><code>127.0.0.1</code> (Loopback)</td>
+<td style="text-align: left;">Nur Server-intern / über Reverse-Proxy</td>
+<td style="text-align: left;">Non-Root-Betrieb ohne <code>--reload</code> (<code>deploy/bildersuche.service</code>), REST-API &amp; IIIF</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Qdrant Vektor-DB (REST)</strong></td>
 <td style="text-align: left;"><code>6333</code></td>
 <td style="text-align: left;">HTTP / TCP</td>
 <td style="text-align: left;"><code>127.0.0.1</code> (Localhost)</td>
-<td style="text-align: left;">Nur Server-intern</td>
-<td style="text-align: left;">Speicherung von Ähnlichkeitsvektoren</td>
+<td style="text-align: left;">Nur Server-intern (mit <code>QDRANT_API_KEY</code>)</td>
+<td style="text-align: left;">Speicherung von Ähnlichkeitsvektoren (Image gepinnt via <code>QDRANT_IMAGE_TAG</code>)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>Qdrant Vektor-DB (gRPC)</strong></td>
+<td style="text-align: left;"><code>6334</code></td>
+<td style="text-align: left;">gRPC / TCP</td>
+<td style="text-align: left;"><code>127.0.0.1</code> (Localhost)</td>
+<td style="text-align: left;">Nur Server-intern (mit <code>QDRANT_API_KEY</code>)</td>
+<td style="text-align: left;">Performante Vektor-Übertragung</td>
 </tr>
 <tr>
 <td style="text-align: left;"><strong>Externe Ports</strong></td>
@@ -308,7 +324,7 @@
 <td style="text-align: left;">–</td>
 <td style="text-align: left;">–</td>
 <td style="text-align: left;"><strong>Gesperrt</strong></td>
-<td style="text-align: left;">Das System öffnet keine ausgehenden Verbindungen (auch Georeferenzierungs-Koordinaten werden offline kopiert, ohne externe Karten-Links); Login-Schnellauswahl ist im Produktivmodus deaktiviert (<code>AUTH_DEMO_MODE=false</code>)</td>
+<td style="text-align: left;">Strikter Air-Gap-Modus (<code>AIR_GAP_MODE=true</code>); keine ausgehenden Verbindungen, Demo-Schnell-Login deaktiviert (<code>AUTH_DEMO_MODE=false</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -319,7 +335,10 @@
 <h3 id="c1-authentifizierung-sitzungsverwaltung-session-security">C.1 Authentifizierung &amp; Sitzungsverwaltung (Session Security)</h3>
 <ul>
 <li><strong>Kryptografische Passwortspeicherung:</strong> Passwörter werden mittels <strong>PBKDF2-HMAC-SHA256</strong> mit 600.000 Iterationen und individuellem Salt gehasht (<code>app/core/auth.py</code>). Es werden keine Klartext-Passwörter in Datenbanken oder Konfigurationen persistiert.</li>
-<li><strong>Sichere Session-Cookies:</strong> Nach dem Login wird ein kryptografisches Session-Token in einem <code>HttpOnly</code>-Cookie gesetzt (<code>archive_session</code>). JavaScript im Browser hat keinen Zugriff auf das Token (Schutz vor Cross-Site Scripting / XSS). Bei HTTPS-Betrieb wird das Flag <code>Secure=True</code> automatisch forciert; <code>SameSite=Lax</code> verhindert Cross-Site Request Forgery (CSRF).</li>
+<li><strong>Sichere Session-Cookies:</strong> Nach dem Login wird ein kryptografisches Session-Token in einem <code>HttpOnly</code>-Cookie gesetzt (<code>session_id</code>). JavaScript im Browser hat keinen Zugriff auf das Token (Schutz vor Cross-Site Scripting / XSS). Im HTTPS-Reverse-Proxy-Betrieb wird das <code>Secure</code>-Flag explizit über <code>AUTH_COOKIE_SECURE=true</code> aktiviert; <code>SameSite=Lax</code> verhindert Cross-Site Request Forgery (CSRF).</li>
+<li><strong>HTTP-Security-Header &amp; API-Exposition:</strong> Eine FastAPI-Middleware setzt <code>Content-Security-Policy</code>, <code>X-Content-Type-Options: nosniff</code>, <code>X-Frame-Options: SAMEORIGIN</code>, <code>Referrer-Policy</code>, <code>Permissions-Policy</code> sowie <code>HSTS</code> (bei HTTPS). Interaktive OpenAPI-Dokus (<code>/docs</code>, <code>/redoc</code>, <code>/openapi.json</code>) und <code>static/todo.html</code> sind nur bei <code>DEBUG=true</code> erreichbar.</li>
+<li><strong>XML- &amp; Air-Gap-Härtung:</strong> Sämtliches XML-Parsing (EAD, LIDO, XMP, Findbuch-Sync) nutzt <code>defusedxml</code> zum Schutz vor XXE- und Entity-Expansion-Angriffen. Mit <code>AIR_GAP_MODE=true</code> werden HuggingFace-/Transformers-Downloads strikt unterbunden (<code>HF_HUB_OFFLINE=1</code>, <code>TRANSFORMERS_OFFLINE=1</code>).</li>
+<li><strong>IIIF-Schutz &amp; konfigurierbare Rechte:</strong> <code>Access-Control-Allow-Origin</code> ist auf <code>CORS_ORIGINS</code> beschränkt, <code>X-Forwarded-*</code>-Header werden nur von <code>TRUSTED_PROXY_HOSTS</code> akzeptiert, Zielauflösungen sind über <code>IIIF_MAX_RENDER_DIM</code>/<code>IIIF_MAX_RENDER_PIXELS</code> gedeckelt und die Rechte-URI ist über <code>IIIF_RIGHTS_URI</code> konfigurierbar (Standard: <code>https://rightsstatements.org/vocab/CNE/1.0/</code>).</li>
 <li><strong>Rollenbasiertes Zugriffskontrollmodell (RBAC):</strong><br />
   Strikte Trennung von 3 Benutzerrollen:<br />
   1. <code>viewer</code> (Lesesaal-Gast / Wissenschaftler): Nur Lese- und Suchrechte. Kein Zugriff auf administrative Funktionen, kein Speichern von Metadaten, <strong>keine Einsicht in biometrische Rohdaten/Cluster</strong>.<br />
@@ -329,7 +348,7 @@
 <h3 id="c2-schutz-vor-path-traversal-dateisystem-sandbox">C.2 Schutz vor Path Traversal &amp; Dateisystem-Sandbox</h3>
 <p>Um zu verhindern, dass Angreifer über manipulierte API-Anfragen Systemdateien des Servers (wie <code>/etc/passwd</code> oder private Schlüssel) auslesen können, durchlaufen sämtliche Pfadangaben die Funktion <code>validate_safe_image_path</code> (<code>app/core/security.py</code>):<br />
 * Auflösung aller Symlinks und relativen Pfade (<code>Path.resolve()</code>).<br />
-* Strikter Abgleich gegen eine Whitelist erlaubter Archivverzeichnisse (<code>ALLOWED_IMAGE_DIRS</code>).<br />
+* Strikter Abgleich gegen eine Whitelist erlaubter Archivverzeichnisse (<code>ALLOWED_IMAGE_DIRS</code>). Dynamische System-Mounts (<code>/media</code>, <code>/mnt</code>, <code>/run/user/*/gvfs</code>) sind standardmäßig deaktiviert (<code>ALLOW_DYNAMIC_MOUNT_DIRS=false</code>).<br />
 * Versuche, aus dem Verzeichnisbaum auszubrechen (<code>../</code>), werden mit HTTP 403 Forbidden abgewiesen und im Log als Sicherheitswarnung protokolliert.</p>
 <h3 id="c3-schreibschutz-fur-historische-masterdateien-worm-prinzip-bitstream-preservation">C.3 Schreibschutz für historische Masterdateien &amp; WORM-Prinzip (Bitstream Preservation)</h3>
 <p>Das System arbeitet strikt nach dem archivischen Grundsatz der <strong>unveränderlichen Primärdaten (Write-Once-Read-Many / WORM)</strong>:<br />
@@ -517,7 +536,7 @@
 <p>Datum: <strong><em>_</em></strong><strong><em>_</em></strong><strong><em>_</em></strong><strong><em>  Unterschrift: </em></strong><strong><em>_</em></strong><strong><em>_</em></strong><strong><em>_</em></strong>______  </p>
     </article>
     <footer>
-      <span>Historisches Bildarchiv &bull; Stand: Oktober 2026</span>
+      <span>Historisches Bildarchiv &bull; Stand: Dezember 2026</span>
       <span>100 % Lokale KI &bull; Datensparsamkeit nach DSGVO</span>
     </footer>
   </div>

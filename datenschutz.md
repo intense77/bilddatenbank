@@ -2,7 +2,7 @@
 
 **Projekt:** Lokales Bildarchiv-Suchsystem für historische Bestände (GLAM / Diözesanarchive)  
 **Betreiber / Verantwortliche Stelle:** Diözesanarchiv / Kirchliches Archiv / Museum  
-**Stand:** Oktober 2026
+**Stand:** Dezember 2026
 
 ---
 
@@ -89,8 +89,8 @@ Sollten auf Fotografien lebende Personen abgebildet sein, stehen diesen die gese
 ## 5. Technische und organisatorische Maßnahmen (TOM, § 27 KDG / Art. 32 DSGVO)
 
 * **Zugangsbeschränkung & Berechtigungskonzept (RBAC):** Das System ist für den internen Einsatz konzipiert; kein offener, unauthentifizierter Zugang aus dem öffentlichen Internet. Rollentrennung in `viewer` (Lesesaal), `curator` (Archivar) und `admin` (IT-Leitung).
-* **Kryptografische Passwort- & Session-Sicherheit:** Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (`app/core/auth.py`), HttpOnly- und SameSite-geschützte Session-Cookies zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.
-* **Sicherheit der Pfade & Sandboxing:** Striktes Verbot von Pfad-Traversierungen (`../`); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von `validate_safe_image_path` abgewiesen.
+* **Kryptografische Passwort- & Session-Sicherheit:** Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (`app/core/auth.py`), HttpOnly- und SameSite-geschützte Session-Cookies (`session_id`, im HTTPS-Betrieb mit `AUTH_COOKIE_SECURE=true`) zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.
+* **Sicherheit der Pfade, XML & Air-Gap:** Striktes Verbot von Pfad-Traversierungen (`../`); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von `validate_safe_image_path` abgewiesen (`ALLOW_DYNAMIC_MOUNT_DIRS=false` als Standard). XML-Verarbeitung nutzt `defusedxml` gegen XXE-/Entity-Bombs. Mit `AIR_GAP_MODE=true` werden automatische KI-Modell-Downloads unterbunden (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).
 * **WORM-Schreibschutz für Master-Scans (`ARCHIVE_READ_ONLY_MASTERS = True`):** Das System greift strikt lesend auf die Originalscans zu. Destruktive Modifikationen sind verboten; Bildoptimierungen, Kacheln und Drehungen erfolgen rein mathematisch (virtuell) ohne Bitstream-Änderung.
 * **CORS-Einschränkung:** Das Backend beschränkt Web-Aufrufe strikt auf die in `CORS_ORIGINS` definierten Domains.
 * **Sichere Hash-Speicherung im Cache:** Temporäre Bild-Thumbnails werden unter MD5-Hash-Namen abgelegt, um Rückschlüsse im Cache zu minimieren.

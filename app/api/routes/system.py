@@ -49,6 +49,15 @@ def toggle_face_recognition(
         except Exception as e:
             logger.warning("Konnte .env nicht aktualisieren: %s", e)
 
+    from app.services.metadata_db import metadata_db
+    metadata_db.add_audit_log(
+        action="TOGGLE_FACE_RECOGNITION",
+        target_type="SETTING",
+        target_id="ENABLE_FACE_RECOGNITION",
+        details={"enabled": request.enabled},
+        operator=admin.username,
+    )
+
     return {
         "status": "success",
         "face_recognition_enabled": settings.ENABLE_FACE_RECOGNITION,
@@ -111,6 +120,14 @@ def prune_database(
     """
     source_dir = Path(settings.ARCHIVE_DATA_DIR).resolve()
     stats = qdrant.prune_orphaned_records(source_dir=source_dir, dry_run=dry_run)
+    from app.services.metadata_db import metadata_db
+    metadata_db.add_audit_log(
+        action="SYSTEM_PRUNE",
+        target_type="SYSTEM",
+        target_id="qdrant",
+        details={"dry_run": dry_run},
+        operator=admin.username,
+    )
     return stats
 
 
@@ -132,7 +149,16 @@ def prune_thumbnail_cache(
     um Festplattenplatz freizugeben.
     """
     from app.services.thumbnail_service import thumbnail_service
-    return thumbnail_service.prune_lru(target_mb=target_mb, force=force)
+    from app.services.metadata_db import metadata_db
+    result = thumbnail_service.prune_lru(target_mb=target_mb, force=force)
+    metadata_db.add_audit_log(
+        action="PRUNE_THUMBNAIL_CACHE",
+        target_type="CACHE",
+        target_id="thumbnails",
+        details={"target_mb": target_mb, "force": force, "pruned_count": result.get("pruned_count", 0)},
+        operator=admin.username,
+    )
+    return result
 
 
 @router.get("/iiif-cache/stats")
@@ -150,7 +176,16 @@ def prune_iiif_cache(
 ):
     """Bereinigt älteste IIIF-Kacheln (LRU), um Festplattenplatz freizugeben."""
     from app.services.iiif_service import iiif_service
-    return iiif_service.prune_lru(target_mb=target_mb, force=force)
+    from app.services.metadata_db import metadata_db
+    result = iiif_service.prune_lru(target_mb=target_mb, force=force)
+    metadata_db.add_audit_log(
+        action="PRUNE_IIIF_CACHE",
+        target_type="CACHE",
+        target_id="iiif_tiles",
+        details={"target_mb": target_mb, "force": force, "pruned_count": result.get("pruned_count", 0)},
+        operator=admin.username,
+    )
+    return result
 
 
 # --- Automatisierte Online-Snapshots & Backup-Rotation (Kapitel 29) ---

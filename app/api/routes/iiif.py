@@ -2,15 +2,43 @@
 IIIF Image API 3.0 Endpunkte für hochauflösende Betrachtung mit OpenSeadragon / Mirador.
 """
 
-from typing import Optional
+import re
+from typing import Dict, Optional
 from fastapi import APIRouter, Depends, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.core.auth import User, get_current_user, is_viewer_only, require_viewer
+from app.core.config import settings
 from app.services.iiif_service import iiif_service
 from app.services.metadata_db import metadata_db
 
 router = APIRouter(prefix="/iiif", tags=["IIIF Image API 3.0"])
+
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
+
+
+def _get_iiif_cors_headers(request: Request) -> Dict[str, str]:
+    """Erstellt CORS-Header ausschließlich für in CORS_ORIGINS freigegebene Origins."""
+    origins = getattr(settings, "CORS_ORIGINS", []) or []
+    if "*" in origins:
+        return {"Access-Control-Allow-Origin": "*"}
+    origin = request.headers.get("origin")
+    if origin and origin in origins:
+        return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+    return {}
+
+
+def _resolve_base_url(request: Request) -> str:
+    """Ermittelt die Basis-URL und akzeptiert X-Forwarded-* nur von vertrauenswürdigen Proxies."""
+    base_url = str(request.base_url).rstrip("/")
+    client_host = request.client.host if request.client else ""
+    trusted = getattr(settings, "TRUSTED_PROXY_HOSTS", ["127.0.0.1", "::1"]) or []
+    if client_host in trusted:
+        forwarded_proto = (request.headers.get("x-forwarded-proto") or "").strip().lower()
+        forwarded_host = (request.headers.get("x-forwarded-host") or "").strip()
+        if forwarded_proto in ("http", "https") and forwarded_host and _SAFE_HOST_RE.match(forwarded_host):
+            base_url = f"{forwarded_proto}://{forwarded_host}"
+    return base_url
 
 
 @router.get("/{identifier}/info.json")
@@ -29,23 +57,18 @@ async def get_iiif_info(
             detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
         )
 
-    base_url = str(request.base_url).rstrip("/")
-    # Falls hinter Reverse-Proxy gelaufen
-    forwarded_proto = request.headers.get("x-forwarded-proto")
-    forwarded_host = request.headers.get("x-forwarded-host")
-    if forwarded_proto and forwarded_host:
-        base_url = f"{forwarded_proto}://{forwarded_host}"
-
+    base_url = _resolve_base_url(request)
     info = iiif_service.get_image_info(identifier, base_url=base_url)
+    headers = {
+        **_get_iiif_cors_headers(request),
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Link": '<http://iiif.io/api/image/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
+        "Cache-Control": "public, max-age=86400",
+    }
     return JSONResponse(
         content=info,
         media_type='application/ld+json;profile="http://iiif.io/api/image/3/context.json"',
-        headers={
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, OPTIONS",
-            "Link": '<http://iiif.io/api/image/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
-            "Cache-Control": "public, max-age=86400",
-        },
+        headers=headers,
     )
 
 
@@ -68,22 +91,18 @@ async def get_iiif_manifest(
             detail="Zugriff verweigert: Archivische Schutzfrist aktiv (KDG § 29).",
         )
 
-    base_url = str(request.base_url).rstrip("/")
-    forwarded_proto = request.headers.get("x-forwarded-proto")
-    forwarded_host = request.headers.get("x-forwarded-host")
-    if forwarded_proto and forwarded_host:
-        base_url = f"{forwarded_proto}://{forwarded_host}"
-
+    base_url = _resolve_base_url(request)
     manifest = iiif_service.get_manifest(identifier, base_url=base_url)
+    headers = {
+        **_get_iiif_cors_headers(request),
+        "Access-Control-Allow-Methods": "GET, OPTIONS",
+        "Link": '<http://iiif.io/api/presentation/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
+        "Cache-Control": "public, max-age=86400",
+    }
     return JSONResponse(
         content=manifest,
         media_type='application/ld+json;profile="http://iiif.io/api/presentation/3/context.json"',
-        headers={
-            "Access-Control-Allow-Origin": "*",
-            "Access-Control-Allow-Methods": "GET, OPTIONS",
-            "Link": '<http://iiif.io/api/presentation/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
-            "Cache-Control": "public, max-age=86400",
-        },
+        headers=headers,
     )
 
 
@@ -103,6 +122,7 @@ async def get_iiif_tile(
     size: str,
     rotation: str,
     quality_and_format: str,
+    request: Request,
     current_user: Optional[User] = Depends(get_current_user),
 ):
     """
@@ -134,12 +154,13 @@ async def get_iiif_tile(
         fmt=fmt,
     )
 
+    headers = {
+        **_get_iiif_cors_headers(request),
+        "Cache-Control": "public, max-age=604800, immutable",
+        "Link": '<http://iiif.io/api/image/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
+    }
     return Response(
         content=tile_bytes,
         media_type=media_type,
-        headers={
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "public, max-age=604800, immutable",
-            "Link": '<http://iiif.io/api/image/3/context.json>; rel="http://www.w3.org/ns/json-ld#context"',
-        },
+        headers=headers,
     )

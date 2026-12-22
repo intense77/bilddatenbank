@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Union
 import numpy as np
@@ -72,16 +73,27 @@ class FaceService:
         # Provider Konfiguration für ONNX Runtime (bevorzuge CUDA, Fallback CPU)
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
+        model_root = getattr(settings, "INSIGHTFACE_MODEL_ROOT", None) or os.path.expanduser("~/.insightface")
+        if getattr(settings, "AIR_GAP_MODE", False):
+            expected_dir = Path(model_root) / "models" / self.model_name
+            if not expected_dir.is_dir():
+                raise RuntimeError(
+                    f"Air-Gap-Modus aktiv: Lokales InsightFace-Modell '{self.model_name}' "
+                    f"nicht unter '{expected_dir}' gefunden. Automatischer Download ist blockiert."
+                )
+
         logger.info(
-            "Initialisiere InsightFace (%s, det_size=%s) mit Providern: %s...",
+            "Initialisiere InsightFace (%s, det_size=%s, root=%s) mit Providern: %s...",
             self.model_name,
             self.det_size,
+            model_root,
             providers,
         )
 
         try:
             self.app = FaceAnalysis(
                 name=self.model_name,
+                root=model_root,
                 allowed_modules=["detection", "recognition"],
                 providers=providers,
             )
@@ -95,6 +107,7 @@ class FaceService:
             )
             self.app = FaceAnalysis(
                 name=self.model_name,
+                root=model_root,
                 allowed_modules=["detection", "recognition"],
                 providers=["CPUExecutionProvider"],
             )

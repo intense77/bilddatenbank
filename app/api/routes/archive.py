@@ -513,7 +513,7 @@ async def index_existing_folder(
     registered_path = register_allowed_archive_dir(path, persist=True)
     logger.info("Ordner '%s' für Bildzugriff registriert.", registered_path)
 
-    return _spawn_indexing_worker(
+    worker_info = _spawn_indexing_worker(
         registered_path,
         batch_name=request.batch_name,
         batch_notes=request.batch_notes,
@@ -521,6 +521,15 @@ async def index_existing_folder(
         force=request.force,
         cluster_faces=request.cluster_faces,
     )
+    from app.services.metadata_db import metadata_db
+    metadata_db.add_audit_log(
+        action="INDEX_FOLDER",
+        target_type="FOLDER",
+        target_id=str(registered_path),
+        details={"batch_name": request.batch_name, "recursive": request.recursive, "job_id": worker_info.get("job_id")},
+        operator=admin.username if isinstance(admin, User) else "admin",
+    )
+    return worker_info
 
 
 @router.post("/upload")
@@ -613,6 +622,18 @@ async def upload_archive_images(
             force=False,
             cluster_faces=enable_clustering,
         )
+
+    metadata_db.add_audit_log(
+        action="UPLOAD_IMAGES",
+        target_type="FOLDER",
+        target_id=str(target_dir),
+        details={
+            "uploaded_images": len(saved_images),
+            "uploaded_sidecars": len(saved_sidecars),
+            "duplicates_skipped": len(duplicates_skipped),
+        },
+        operator=admin.username if isinstance(admin, User) else "admin",
+    )
 
     return {
         "status": "started" if worker_info else "success",
@@ -1067,6 +1088,14 @@ def rollback_import_batch(
     qdrant_res = qs.delete_by_import_id(batch_id)
     # 2. Aus SQLite entfernen
     deleted_from_db = metadata_db.delete_import_batch(batch_id)
+
+    metadata_db.add_audit_log(
+        action="ROLLBACK_IMPORT_BATCH",
+        target_type="BATCH",
+        target_id=batch_id,
+        details={"batch_name": batch.get("name"), "deleted_from_db": deleted_from_db},
+        operator=admin.username if isinstance(admin, User) else "admin",
+    )
 
     logger.info("Rollback für Batch '%s' ('%s') erfolgreich durchgeführt.", batch_id, batch.get("name"))
     return {

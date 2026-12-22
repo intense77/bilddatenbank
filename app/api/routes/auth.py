@@ -18,6 +18,7 @@ from app.core.auth import (
     UserUpdateRequest,
     hash_password,
     verify_password,
+    password_needs_rehash,
     generate_session_token,
     get_current_user,
     require_admin,
@@ -85,6 +86,13 @@ def login(credentials: LoginRequest, request: Request, response: Response):
     client_ip = request.client.host if request.client else "unknown"
     retry_after = _login_rate_limiter.check(client_ip, credentials.username)
     if retry_after is not None:
+        metadata_db.add_audit_log(
+            action="LOGIN_FAILED",
+            target_type="USER",
+            target_id=credentials.username,
+            details={"client_ip": client_ip, "reason": "rate_limited"},
+            operator=credentials.username,
+        )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Zu viele fehlgeschlagene Anmeldeversuche. Bitte in {retry_after} Sekunden erneut versuchen.",
@@ -94,6 +102,13 @@ def login(credentials: LoginRequest, request: Request, response: Response):
     user_dict = metadata_db.get_user_by_username(credentials.username)
     if not user_dict or not user_dict.get("is_active"):
         _login_rate_limiter.record_failure(client_ip, credentials.username)
+        metadata_db.add_audit_log(
+            action="LOGIN_FAILED",
+            target_type="USER",
+            target_id=credentials.username,
+            details={"client_ip": client_ip, "reason": "invalid_credentials"},
+            operator=credentials.username,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ungültiger Benutzername oder Passwort.",
@@ -101,6 +116,13 @@ def login(credentials: LoginRequest, request: Request, response: Response):
 
     if not verify_password(credentials.password, user_dict.get("password_hash", "")):
         _login_rate_limiter.record_failure(client_ip, credentials.username)
+        metadata_db.add_audit_log(
+            action="LOGIN_FAILED",
+            target_type="USER",
+            target_id=credentials.username,
+            details={"client_ip": client_ip, "reason": "invalid_credentials"},
+            operator=credentials.username,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Ungültiger Benutzername oder Passwort.",
@@ -108,11 +130,25 @@ def login(credentials: LoginRequest, request: Request, response: Response):
 
     _login_rate_limiter.reset(client_ip, credentials.username)
 
+    # Transparenter PBKDF2-Rehash bei veralteter Iterationszahl
+    if password_needs_rehash(user_dict.get("password_hash", "")):
+        metadata_db.update_user(
+            user_id=user_dict["id"],
+            password_hash=hash_password(credentials.password),
+        )
+
     # Token & Session generieren
     token = generate_session_token()
     expires_at = datetime.now() + timedelta(hours=settings.AUTH_SESSION_EXPIRE_HOURS)
     metadata_db.create_session(token=token, user_id=user_dict["id"], expires_at=expires_at)
     metadata_db.update_user_last_login(user_dict["id"])
+    metadata_db.add_audit_log(
+        action="LOGIN_SUCCESS",
+        target_type="USER",
+        target_id=user_dict["username"],
+        details={"client_ip": client_ip},
+        operator=user_dict["username"],
+    )
 
     # HttpOnly Cookie setzen
     response.set_cookie(
@@ -152,8 +188,22 @@ def logout(request: Request, response: Response):
     if auth_header and auth_header.startswith("Bearer "):
         token = auth_header[7:].strip()
 
+    username = None
     if token:
+        session = metadata_db.get_session(token)
+        if session:
+            user_dict = metadata_db.get_user_by_id(session["user_id"])
+            if user_dict:
+                username = user_dict["username"]
         metadata_db.delete_session(token)
+        if username:
+            metadata_db.add_audit_log(
+                action="LOGOUT",
+                target_type="USER",
+                target_id=username,
+                details={},
+                operator=username,
+            )
 
     response.delete_cookie(key="session_id")
     return {"status": "success", "message": "Erfolgreich abgemeldet."}
@@ -264,6 +314,10 @@ def update_user(
         is_active=is_active,
     )
 
+    # Sessions bei Passwortwechsel oder Sperrung sofort invalidieren
+    if pw_hash is not None or is_active is False:
+        metadata_db.delete_user_sessions(target["id"])
+
     metadata_db.add_audit_log(
         action="UPDATE_USER",
         target_type="USER",
@@ -297,6 +351,7 @@ def delete_user(username: str, admin: User = Depends(require_admin)):
     if not target:
         raise HTTPException(status_code=404, detail=f"Benutzer '{username}' nicht gefunden.")
 
+    metadata_db.delete_user_sessions(target["id"])
     metadata_db.delete_user(username)
     metadata_db.add_audit_log(
         action="DELETE_USER",

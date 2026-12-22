@@ -4,6 +4,7 @@ Analysiert, welche Personen gemeinsam auf denselben Archivfotos abgebildet sind,
 ermöglicht direkte Schnittmengen-Filter und generiert Beziehungs-Graphen für vis-network.
 """
 
+import html
 import logging
 from collections import defaultdict
 from pathlib import Path
@@ -275,7 +276,7 @@ class NetworkService:
                     "face": "system-ui, sans-serif",
                     "bold": is_root,
                 },
-                "title": f"<b>{name}</b><br>{face_cnt} Aufnahmen im Archiv",
+                "title": f"<b>{html.escape(name)}</b><br>{face_cnt} Aufnahmen im Archiv",
                 "face_count": face_cnt,
                 "is_root": is_root,
             })

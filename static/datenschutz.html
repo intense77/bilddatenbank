@@ -198,7 +198,7 @@
 <h1 id="datenschutzkonzept-kdg-dsgvo-hinweise">Datenschutzkonzept &amp; KDG-/DSGVO-Hinweise</h1>
 <p><strong>Projekt:</strong> Lokales Bildarchiv-Suchsystem für historische Bestände (GLAM / Diözesanarchive)<br />
 <strong>Betreiber / Verantwortliche Stelle:</strong> Diözesanarchiv / Kirchliches Archiv / Museum<br />
-<strong>Stand:</strong> Oktober 2026</p>
+<strong>Stand:</strong> Dezember 2026</p>
 <hr />
 <h2 id="1-grundprinzipien-privacy-by-design-datensparsamkeit-datenhoheit">1. Grundprinzipien: Privacy by Design, Datensparsamkeit &amp; Datenhoheit</h2>
 <p>Dieses Bildarchiv-Suchsystem wurde nach den Grundsätzen des <strong>Gesetzes über den Kirchlichen Datenschutz (KDG)</strong> (bzw. Art. 5 DSGVO) konzipiert: <em>Rechtmäßigkeit, Zweckbindung, Datenminimierung, Speicherbegrenzung, Integrität und Vertraulichkeit</em> (§ 7 KDG) sowie <em>Datenschutz durch Technikgestaltung und datenschutzfreundliche Voreinstellungen</em> (§ 26 KDG / Art. 25 DSGVO).</p>
@@ -282,8 +282,8 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
 <h2 id="5-technische-und-organisatorische-manahmen-tom-27-kdg-art-32-dsgvo">5. Technische und organisatorische Maßnahmen (TOM, § 27 KDG / Art. 32 DSGVO)</h2>
 <ul>
 <li><strong>Zugangsbeschränkung &amp; Berechtigungskonzept (RBAC):</strong> Das System ist für den internen Einsatz konzipiert; kein offener, unauthentifizierter Zugang aus dem öffentlichen Internet. Rollentrennung in <code>viewer</code> (Lesesaal), <code>curator</code> (Archivar) und <code>admin</code> (IT-Leitung).</li>
-<li><strong>Kryptografische Passwort- &amp; Session-Sicherheit:</strong> Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (<code>app/core/auth.py</code>), HttpOnly- und SameSite-geschützte Session-Cookies zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.</li>
-<li><strong>Sicherheit der Pfade &amp; Sandboxing:</strong> Striktes Verbot von Pfad-Traversierungen (<code>../</code>); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von <code>validate_safe_image_path</code> abgewiesen.</li>
+<li><strong>Kryptografische Passwort- &amp; Session-Sicherheit:</strong> Gesalzene PBKDF2-HMAC-SHA256 Passwörter mit 600.000 Runden (<code>app/core/auth.py</code>), HttpOnly- und SameSite-geschützte Session-Cookies (<code>session_id</code>, im HTTPS-Betrieb mit <code>AUTH_COOKIE_SECURE=true</code>) zur Verhinderung von Session-Hijacking und XSS-Auslesbarkeit.</li>
+<li><strong>Sicherheit der Pfade, XML &amp; Air-Gap:</strong> Striktes Verbot von Pfad-Traversierungen (<code>../</code>); Anfragen nach Dateien außerhalb der konfigurierten Archivverzeichnisse werden von <code>validate_safe_image_path</code> abgewiesen (<code>ALLOW_DYNAMIC_MOUNT_DIRS=false</code> als Standard). XML-Verarbeitung nutzt <code>defusedxml</code> gegen XXE-/Entity-Bombs. Mit <code>AIR_GAP_MODE=true</code> werden automatische KI-Modell-Downloads unterbunden (<code>HF_HUB_OFFLINE=1</code>, <code>TRANSFORMERS_OFFLINE=1</code>).</li>
 <li><strong>WORM-Schreibschutz für Master-Scans (<code>ARCHIVE_READ_ONLY_MASTERS = True</code>):</strong> Das System greift strikt lesend auf die Originalscans zu. Destruktive Modifikationen sind verboten; Bildoptimierungen, Kacheln und Drehungen erfolgen rein mathematisch (virtuell) ohne Bitstream-Änderung.</li>
 <li><strong>CORS-Einschränkung:</strong> Das Backend beschränkt Web-Aufrufe strikt auf die in <code>CORS_ORIGINS</code> definierten Domains.</li>
 <li><strong>Sichere Hash-Speicherung im Cache:</strong> Temporäre Bild-Thumbnails werden unter MD5-Hash-Namen abgelegt, um Rückschlüsse im Cache zu minimieren.</li>
@@ -318,7 +318,7 @@ Der Konfigurationsschalter <code>ENABLE_FACE_RECOGNITION=false/true</code> ist v
 </ol>
     </article>
     <footer>
-      <span>Historisches Bildarchiv &bull; Stand: Oktober 2026</span>
+      <span>Historisches Bildarchiv &bull; Stand: Dezember 2026</span>
       <span>100 % Lokale KI &bull; Datensparsamkeit nach DSGVO</span>
     </footer>
   </div>

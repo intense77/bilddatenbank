@@ -377,7 +377,7 @@ class XmpService:
         regions: Optional[List[Dict[str, Any]]] = None,
         image_width: Optional[int] = None,
         image_height: Optional[int] = None,
-        force_mirror: bool = False,
+        force_mirror: bool = True,
     ) -> Dict[str, Any]:
         """
         Schreibt die XMP-Sidecar-Datei.

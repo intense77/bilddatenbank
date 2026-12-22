@@ -1,6 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
@@ -98,6 +98,9 @@ app = FastAPI(
     version=settings.VERSION,
     description="Datensparsames, lokales Bildarchiv-Suchsystem mit OpenCLIP und InsightFace/ArcFace.",
     lifespan=lifespan,
+    docs_url="/docs" if settings.DEBUG else None,
+    redoc_url="/redoc" if settings.DEBUG else None,
+    openapi_url="/openapi.json" if settings.DEBUG else None,
 )
 
 # CORS Middleware (konfigurierbar)
@@ -111,9 +114,41 @@ app.add_middleware(
 
 
 @app.middleware("http")
-async def add_no_cache_headers(request, call_next):
-    response = await call_next(request)
+async def add_security_headers(request, call_next):
     path = request.url.path
+    if not settings.DEBUG and path.lower() in ("/todo.html", "/static/todo.html"):
+        return Response(status_code=404)
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "font-src 'self' data:; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'self'"
+    )
+
+    client_host = request.client.host if request.client else ""
+    trusted = getattr(settings, "TRUSTED_PROXY_HOSTS", ["127.0.0.1", "::1"]) or []
+    is_https = (
+        request.url.scheme == "https"
+        or getattr(settings, "AUTH_COOKIE_SECURE", False)
+        or (
+            client_host in trusted
+            and (request.headers.get("x-forwarded-proto") or "").strip().lower() == "https"
+        )
+    )
+    if is_https:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+
     if path in ["/", "/index.html", "/app.js"] or path.endswith(".js"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         response.headers["Pragma"] = "no-cache"
@@ -147,7 +182,7 @@ def api_info():
     return {
         "service": settings.PROJECT_NAME,
         "version": settings.VERSION,
-        "docs_url": "/docs",
+        "docs_url": "/docs" if settings.DEBUG else None,
         "health_url": "/api/system/health",
         "collections": [settings.COLLECTION_IMAGES, settings.COLLECTION_FACES],
     }

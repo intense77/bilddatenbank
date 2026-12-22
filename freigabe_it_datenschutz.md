@@ -2,7 +2,7 @@
 
 **Dokument-ID:** FREIGABE-IT-DS-2026-01  
 **Projekt:** Lokales Bildarchiv-Suchsystem & KI-Assistenz für historische Sammlungen  
-**Version:** 2.0 (Stand: Oktober 2026)  
+**Version:** 2.0.0 (Stand: Dezember 2026)  
 **Zielgruppe:** IT-Leitung, Informationssicherheitsbeauftragte (ISB / CISO), Datenschutzbeauftragte (DSB / DDSB nach KDG)  
 **Status:** Zur Prüfung & formalen Freigabe  
 
@@ -91,9 +91,11 @@ Das System ist architektonisch so konzipiert, dass es in einem **vollständig is
 ### B.2 Port- & Kommunikationsübersicht
 | Komponente | Port | Protokoll | Bindung | Erreichbarkeit | Zweck |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **FastAPI Webserver** | `8000` | HTTP / TCP | `0.0.0.0` oder `127.0.0.1` | Internes Archivnetz | Benutzeroberfläche, REST-API, IIIF-Dienst |
-| **Qdrant Vektor-DB** | `6333` | HTTP / TCP | `127.0.0.1` (Localhost) | Nur Server-intern | Speicherung von Ähnlichkeitsvektoren |
-| **Externe Ports** | *Keine* | – | – | **Gesperrt** | Das System öffnet keine ausgehenden Verbindungen (auch Georeferenzierungs-Koordinaten werden offline kopiert, ohne externe Karten-Links); Login-Schnellauswahl ist im Produktivmodus deaktiviert (`AUTH_DEMO_MODE=false`) |
+| **TLS Reverse-Proxy (Nginx / Caddy)** | `443` | HTTPS / TLS 1.2–1.3 | Server-IP | Internes Archivnetz | Produktivzugriff (Vorlagen unter `deploy/nginx-bildersuche.conf` & `deploy/Caddyfile`) |
+| **FastAPI Webserver (`systemd`)** | `8000` | HTTP / TCP | `127.0.0.1` (Loopback) | Nur Server-intern / über Reverse-Proxy | Non-Root-Betrieb ohne `--reload` (`deploy/bildersuche.service`), REST-API & IIIF |
+| **Qdrant Vektor-DB (REST)** | `6333` | HTTP / TCP | `127.0.0.1` (Localhost) | Nur Server-intern (mit `QDRANT_API_KEY`) | Speicherung von Ähnlichkeitsvektoren (Image gepinnt via `QDRANT_IMAGE_TAG`) |
+| **Qdrant Vektor-DB (gRPC)** | `6334` | gRPC / TCP | `127.0.0.1` (Localhost) | Nur Server-intern (mit `QDRANT_API_KEY`) | Performante Vektor-Übertragung |
+| **Externe Ports** | *Keine* | – | – | **Gesperrt** | Strikter Air-Gap-Modus (`AIR_GAP_MODE=true`); keine ausgehenden Verbindungen, Demo-Schnell-Login deaktiviert (`AUTH_DEMO_MODE=false`) |
 
 ### B.3 Offline-Assets & CDN-Freiheit
 Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für IIIF, Icons) sind lokal als statische Dateien unter `static/` hinterlegt. Das System sendet zur Laufzeit **null Requests** an externe Server (weder Google Fonts, Cloudflare noch npm-CDNs).
@@ -104,7 +106,10 @@ Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für
 
 ### C.1 Authentifizierung & Sitzungsverwaltung (Session Security)
 * **Kryptografische Passwortspeicherung:** Passwörter werden mittels **PBKDF2-HMAC-SHA256** mit 600.000 Iterationen und individuellem Salt gehasht (`app/core/auth.py`). Es werden keine Klartext-Passwörter in Datenbanken oder Konfigurationen persistiert.
-* **Sichere Session-Cookies:** Nach dem Login wird ein kryptografisches Session-Token in einem `HttpOnly`-Cookie gesetzt (`archive_session`). JavaScript im Browser hat keinen Zugriff auf das Token (Schutz vor Cross-Site Scripting / XSS). Bei HTTPS-Betrieb wird das Flag `Secure=True` automatisch forciert; `SameSite=Lax` verhindert Cross-Site Request Forgery (CSRF).
+* **Sichere Session-Cookies:** Nach dem Login wird ein kryptografisches Session-Token in einem `HttpOnly`-Cookie gesetzt (`session_id`). JavaScript im Browser hat keinen Zugriff auf das Token (Schutz vor Cross-Site Scripting / XSS). Im HTTPS-Reverse-Proxy-Betrieb wird das `Secure`-Flag explizit über `AUTH_COOKIE_SECURE=true` aktiviert; `SameSite=Lax` verhindert Cross-Site Request Forgery (CSRF).
+* **HTTP-Security-Header & API-Exposition:** Eine FastAPI-Middleware setzt `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy` sowie `HSTS` (bei HTTPS). Interaktive OpenAPI-Dokus (`/docs`, `/redoc`, `/openapi.json`) und `static/todo.html` sind nur bei `DEBUG=true` erreichbar.
+* **XML- & Air-Gap-Härtung:** Sämtliches XML-Parsing (EAD, LIDO, XMP, Findbuch-Sync) nutzt `defusedxml` zum Schutz vor XXE- und Entity-Expansion-Angriffen. Mit `AIR_GAP_MODE=true` werden HuggingFace-/Transformers-Downloads strikt unterbunden (`HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`).
+* **IIIF-Schutz & konfigurierbare Rechte:** `Access-Control-Allow-Origin` ist auf `CORS_ORIGINS` beschränkt, `X-Forwarded-*`-Header werden nur von `TRUSTED_PROXY_HOSTS` akzeptiert, Zielauflösungen sind über `IIIF_MAX_RENDER_DIM`/`IIIF_MAX_RENDER_PIXELS` gedeckelt und die Rechte-URI ist über `IIIF_RIGHTS_URI` konfigurierbar (Standard: `https://rightsstatements.org/vocab/CNE/1.0/`).
 * **Rollenbasiertes Zugriffskontrollmodell (RBAC):**
   Strikte Trennung von 3 Benutzerrollen:
   1. `viewer` (Lesesaal-Gast / Wissenschaftler): Nur Lese- und Suchrechte. Kein Zugriff auf administrative Funktionen, kein Speichern von Metadaten, **keine Einsicht in biometrische Rohdaten/Cluster**.
@@ -114,7 +119,7 @@ Alle im Web-Frontend genutzten Bibliotheken (Tailwind-Styles, OpenSeadragon für
 ### C.2 Schutz vor Path Traversal & Dateisystem-Sandbox
 Um zu verhindern, dass Angreifer über manipulierte API-Anfragen Systemdateien des Servers (wie `/etc/passwd` oder private Schlüssel) auslesen können, durchlaufen sämtliche Pfadangaben die Funktion `validate_safe_image_path` (`app/core/security.py`):
 * Auflösung aller Symlinks und relativen Pfade (`Path.resolve()`).
-* Strikter Abgleich gegen eine Whitelist erlaubter Archivverzeichnisse (`ALLOWED_IMAGE_DIRS`).
+* Strikter Abgleich gegen eine Whitelist erlaubter Archivverzeichnisse (`ALLOWED_IMAGE_DIRS`). Dynamische System-Mounts (`/media`, `/mnt`, `/run/user/*/gvfs`) sind standardmäßig deaktiviert (`ALLOW_DYNAMIC_MOUNT_DIRS=false`).
 * Versuche, aus dem Verzeichnisbaum auszubrechen (`../`), werden mit HTTP 403 Forbidden abgewiesen und im Log als Sicherheitswarnung protokolliert.
 
 ### C.3 Schreibschutz für historische Masterdateien & WORM-Prinzip (Bitstream Preservation)

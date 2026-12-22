@@ -364,7 +364,7 @@ export function renderLightboxView() {
 
     card.innerHTML = `
       <div>
-        <div class="aspect-[4/3] bg-slate-950 relative overflow-hidden flex items-center justify-center cursor-pointer" onclick="openImageModal('${escapeHtml(item.file_path)}', '${escapeHtml(item.file_name)}')">
+        <div class="lb-open-trigger aspect-[4/3] bg-slate-950 relative overflow-hidden flex items-center justify-center cursor-pointer">
           <img
             src="/images/serve?path=${safePath}&max_dim=500"
             alt="${escapeHtml(displayName)}"
@@ -379,8 +379,7 @@ export function renderLightboxView() {
           <button
             type="button"
             data-path="${escapeHtml(item.file_path)}"
-            onclick="event.stopPropagation(); toggleItemSelection('${escapeHtml(item.file_path).replace(/'/g, "\\'")}', null, this)"
-            class="selection-checkbox-btn absolute top-2 right-2 p-1.5 rounded-lg border text-xs transition-all shadow-md backdrop-blur-sm z-30 ${isSel ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold opacity-100 cursor-pointer' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-slate-800 cursor-pointer'}"
+            class="lb-select-btn selection-checkbox-btn absolute top-2 right-2 p-1.5 rounded-lg border text-xs transition-all shadow-md backdrop-blur-sm z-30 ${isSel ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold opacity-100 cursor-pointer' : 'bg-slate-900/80 border-slate-700/80 text-slate-400 opacity-0 group-hover:opacity-100 hover:text-white hover:bg-slate-800 cursor-pointer'}"
             title="${isSel ? 'Markierung aufheben' : 'Für Mehrfachauswahl markieren'}"
           >
             <span>${isSel ? '✓' : '☐'}</span>
@@ -388,8 +387,7 @@ export function renderLightboxView() {
           <!-- Verlustfreies Drehen Button unten rechts -->
           <button
             type="button"
-            onclick="rotateLightboxCardImage(event, '${escapeHtml(item.file_path).replace(/'/g, "\\'")}', 90, ${idx})"
-            class="absolute bottom-2 right-2 p-1.5 rounded-lg bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-slate-300 border border-slate-700/80 transition-all shadow-md backdrop-blur-sm z-20 cursor-pointer opacity-0 group-hover:opacity-100"
+            class="lb-rotate-btn absolute bottom-2 right-2 p-1.5 rounded-lg bg-slate-900/80 hover:bg-amber-500 hover:text-slate-950 text-slate-300 border border-slate-700/80 transition-all shadow-md backdrop-blur-sm z-20 cursor-pointer opacity-0 group-hover:opacity-100"
             title="Bild 90° im Uhrzeigersinn drehen (verlustfrei)"
           >
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -418,8 +416,7 @@ export function renderLightboxView() {
               type="text"
               value="${escapeHtml(item.notes || '')}"
               placeholder="Notiz hinzufügen (z. B. 'Katalog S. 12')..."
-              onchange="updateLightboxItemNote('${escapeHtml(item.file_path).replace(/'/g, "\\'")}', this.value)"
-              class="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 focus:border-amber-500/60 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
+              class="lb-note-input w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 focus:border-amber-500/60 rounded-lg text-xs text-slate-200 placeholder-slate-600 focus:outline-none focus:ring-1 focus:ring-amber-500/40"
             >
           </div>
         </div>
@@ -427,14 +424,14 @@ export function renderLightboxView() {
 
       <div class="p-3 pt-0 border-t border-slate-800/80 flex items-center justify-between mt-2 gap-2">
         <button
-          onclick="openImageModal('${escapeHtml(item.file_path)}', '${escapeHtml(item.file_name)}')"
-          class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-medium transition cursor-pointer"
+          type="button"
+          class="lb-open-btn px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-medium transition cursor-pointer"
         >
           Großansicht
         </button>
         <button
-          onclick="removeFromLightbox('${escapeHtml(item.file_path).replace(/'/g, "\\'")}')"
-          class="px-2 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-[11px] font-medium transition flex items-center gap-1 cursor-pointer"
+          type="button"
+          class="lb-remove-btn px-2 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-[11px] font-medium transition flex items-center gap-1 cursor-pointer"
           title="Aus Mappe entfernen"
         >
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -442,6 +439,20 @@ export function renderLightboxView() {
         </button>
       </div>
     `;
+
+    card.querySelector('.lb-open-trigger')?.addEventListener('click', () => openImageModal(item.file_path, item.file_name));
+    card.querySelector('.lb-open-btn')?.addEventListener('click', () => openImageModal(item.file_path, item.file_name));
+    card.querySelector('.lb-select-btn')?.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleItemSelection(item.file_path, null, event.currentTarget);
+    });
+    card.querySelector('.lb-rotate-btn')?.addEventListener('click', (event) => {
+      rotateLightboxCardImage(event, item.file_path, 90, idx);
+    });
+    card.querySelector('.lb-note-input')?.addEventListener('change', (event) => {
+      updateLightboxItemNote(item.file_path, event.currentTarget.value);
+    });
+    card.querySelector('.lb-remove-btn')?.addEventListener('click', () => removeFromLightbox(item.file_path));
 
     grid.appendChild(card);
   });
@@ -1035,20 +1046,20 @@ export async function renderManageCollectionsList() {
           </div>
 
           <div class="flex items-center gap-2 flex-shrink-0">
-            <button type="button" onclick="handleLoadCollectionFromManage('${c.id}')"
-              class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+            <button type="button" data-collection-id="${escapeHtml(String(c.id))}"
+              class="lb-coll-open-btn px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
               title="Diese Mappe auf den Leuchttisch laden">
               <span>📂</span>
               <span>Öffnen</span>
             </button>
-            <button type="button" onclick="exportPublicationZip('${c.id}')"
-              class="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
+            <button type="button" data-collection-id="${escapeHtml(String(c.id))}"
+              class="lb-coll-export-btn px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
               title="Druckerei- & Publikations-ZIP mit Master-Originalen und Bildnachweis herunterladen">
               <span>📦</span>
               <span>Druckerei-ZIP</span>
             </button>
-            <button type="button" onclick="deleteCollectionConfirm('${c.id}', '${escapeHtml(c.name)}')"
-              class="p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-xs transition"
+            <button type="button" data-collection-id="${escapeHtml(String(c.id))}"
+              class="lb-coll-delete-btn p-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 rounded-lg text-xs transition"
               title="Mappe löschen">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
@@ -1058,9 +1069,22 @@ export async function renderManageCollectionsList() {
         </div>
       `;
     }).join('');
+    const collById = new Map(collections.map(c => [String(c.id), c]));
+    container.querySelectorAll('.lb-coll-open-btn').forEach(btn => {
+      btn.addEventListener('click', () => handleLoadCollectionFromManage(btn.dataset.collectionId));
+    });
+    container.querySelectorAll('.lb-coll-export-btn').forEach(btn => {
+      btn.addEventListener('click', () => exportPublicationZip(btn.dataset.collectionId));
+    });
+    container.querySelectorAll('.lb-coll-delete-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const coll = collById.get(btn.dataset.collectionId);
+        if (coll) deleteCollectionConfirm(coll.id, coll.name);
+      });
+    });
   } catch (err) {
     console.error('Fehler bei renderManageCollectionsList:', err);
-    container.innerHTML = `<div class="text-rose-400 text-center py-4 text-xs">Fehler beim Laden: ${err.message}</div>`;
+    container.innerHTML = `<div class="text-rose-400 text-center py-4 text-xs">Fehler beim Laden: ${escapeHtml(err.message)}</div>`;
   }
 }
 

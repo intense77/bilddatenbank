@@ -1,0 +1,35 @@
+[Unit]
+Description=Lokales Bildarchiv-Suchsystem (FastAPI / Uvicorn)
+After=network.target docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+User=bildersuche
+Group=bildersuche
+WorkingDirectory=/opt/bildersuche
+EnvironmentFile=/opt/bildersuche/.env
+
+# Produktivbetrieb strikt ohne --reload und nur auf Loopback hinter TLS-Reverse-Proxy
+ExecStart=/opt/bildersuche/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+# Systemd-Härtung (Least Privilege)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+# Schreibzugriff ausschließlich für Archivdatenbank, Logs, Backups und Caches
+ReadWritePaths=/opt/bildersuche/data /opt/bildersuche/.cache
+
+[Install]
+WantedBy=multi-user.target

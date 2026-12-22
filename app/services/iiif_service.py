@@ -254,7 +254,10 @@ class IIIFService:
                 }
             ],
             "preferredFormats": ["webp", "jpg", "png"],
-            "rights": "https://creativecommons.org/publicdomain/mark/1.0/",
+            "maxWidth": getattr(settings, "IIIF_MAX_RENDER_DIM", 4096),
+            "maxHeight": getattr(settings, "IIIF_MAX_RENDER_DIM", 4096),
+            "maxArea": getattr(settings, "IIIF_MAX_RENDER_PIXELS", 16_777_216),
+            "rights": getattr(settings, "IIIF_RIGHTS_URI", "https://rightsstatements.org/vocab/CNE/1.0/"),
         }
 
     def render_tile(
@@ -395,16 +398,44 @@ class IIIFService:
 
         return img.crop((x1, y1, x2, y2))
 
+    def _validate_target_size(self, target_w: int, target_h: int) -> None:
+        """Begrenzt die Zielauflösung einer IIIF-Kachel (OOM-/DoS-Schutz)."""
+        max_dim = max(1, int(getattr(settings, "IIIF_MAX_RENDER_DIM", 4096)))
+        max_pixels = max(1, int(getattr(settings, "IIIF_MAX_RENDER_PIXELS", 16_777_216)))
+        if target_w <= 0 or target_h <= 0:
+            raise HTTPException(status_code=400, detail="Zielbreite und -höhe müssen positiv sein.")
+        if target_w > max_dim or target_h > max_dim:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Angeforderte Zielauflösung ({target_w}x{target_h}) überschreitet das Maximum von {max_dim} px pro Kante.",
+            )
+        if target_w * target_h > max_pixels:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Angeforderte Zielauflösung ({target_w}x{target_h}) überschreitet die maximale Fläche von {max_pixels} Pixeln.",
+            )
+
     def _apply_size(self, img: Image.Image, size_str: str) -> Image.Image:
-        """Skaliert den Ausschnitt nach IIIF Image API 3.0 Spezifikation."""
+        """Skaliert den Ausschnitt nach IIIF Image API 3.0 Spezifikation mit OOM-Schutz."""
         s = size_str.strip().lower()
         if s.startswith("^"):
             s = s[1:]  # Upscaling-Erlaubnis-Präfix
 
-        if s in ["max", "full", ""]:
-            return img
-
         curr_w, curr_h = img.size
+        max_dim = max(1, int(getattr(settings, "IIIF_MAX_RENDER_DIM", 4096)))
+        max_pixels = max(1, int(getattr(settings, "IIIF_MAX_RENDER_PIXELS", 16_777_216)))
+
+        if s in ["max", "full", ""]:
+            if curr_w > max_dim or curr_h > max_dim or curr_w * curr_h > max_pixels:
+                scale = min(
+                    max_dim / float(curr_w),
+                    max_dim / float(curr_h),
+                    (max_pixels / float(curr_w * curr_h)) ** 0.5,
+                )
+                target_w = max(1, int(curr_w * scale))
+                target_h = max(1, int(curr_h * scale))
+                return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+            return img
 
         if s.startswith("pct:"):
             pct = float(s[4:])
@@ -412,6 +443,7 @@ class IIIFService:
                 raise HTTPException(status_code=400, detail="Ungültiger Prozentsatz.")
             target_w = max(1, int(round(curr_w * (pct / 100.0))))
             target_h = max(1, int(round(curr_h * (pct / 100.0))))
+            self._validate_target_size(target_w, target_h)
             return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
         if s.endswith(","):
@@ -419,6 +451,7 @@ class IIIFService:
             if target_w <= 0:
                 raise HTTPException(status_code=400, detail="Ungültige Breite.")
             target_h = max(1, int(round(curr_h * (target_w / curr_w))))
+            self._validate_target_size(target_w, target_h)
             return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
         if s.startswith(","):
@@ -426,6 +459,7 @@ class IIIFService:
             if target_h <= 0:
                 raise HTTPException(status_code=400, detail="Ungültige Höhe.")
             target_w = max(1, int(round(curr_w * (target_h / curr_h))))
+            self._validate_target_size(target_w, target_h)
             return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
         best_fit = False
@@ -443,6 +477,7 @@ class IIIFService:
                 target_h = max(1, int(round(curr_h * scale)))
             else:
                 target_w, target_h = req_w, req_h
+            self._validate_target_size(target_w, target_h)
             return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
         return img
@@ -630,7 +665,7 @@ class IIIFService:
             "type": "Manifest",
             "label": {"de": [title]},
             "metadata": metadata_entries,
-            "rights": "https://creativecommons.org/publicdomain/mark/1.0/",
+            "rights": getattr(settings, "IIIF_RIGHTS_URI", "https://rightsstatements.org/vocab/CNE/1.0/"),
             "behavior": ["individuals"],
             "items": canvases,
         }

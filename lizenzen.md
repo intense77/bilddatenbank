@@ -1,7 +1,8 @@
 # Lizenzübersicht & Drittanbieter-Lizenzen
 
 **Projekt:** Lokales Bildarchiv-Suchsystem für historische Bestände (GLAM)  
-**Stand:** Oktober 2026
+**Version:** 2.0.0  
+**Stand:** Dezember 2026
 
 Dieses Dokument bietet eine vollständige Übersicht über die im System eingesetzten Software-Bibliotheken, Frameworks und vortrainierten KI-Modelle sowie deren lizenzrechtliche Rahmenbedingungen.
 
@@ -21,17 +22,30 @@ Dieses Dokument bietet eine vollständige Übersicht über die im System eingese
 | **PyTorch** | BSD-Style | Deep-Learning-Framework (Inferenz für CLIP & ArcFace) | [pytorch.org](https://pytorch.org/) |
 | **Torchvision** | BSD 3-Clause | Bildverarbeitungs-Pipelines für PyTorch | [github.com/pytorch/vision](https://github.com/pytorch/vision) |
 | **OpenCLIP** | MIT License | Multimodale Text- und Bild-Embeddings (ViT-B-32) | [github.com/mlfoundations/open_clip](https://github.com/mlfoundations/open_clip) |
-| **ONNX Runtime (GPU)** | MIT License | Leistungsoptimierte Inferenz-Engine für Gesichtsmodelle | [onnxruntime.ai](https://onnxruntime.ai/) |
-| **InsightFace** | Non-Commercial / MIT | Gesichtslokalisierung (RetinaFace) & Extraktion | [github.com/deepinsight/insightface](https://github.com/deepinsight/insightface) |
+| **timm** | Apache 2.0 | Vision-Backbone-Bibliothek (Abhängigkeit von OpenCLIP) | [github.com/huggingface/pytorch-image-models](https://github.com/huggingface/pytorch-image-models) |
+| **huggingface_hub** | Apache 2.0 | Modell-Cache-Verwaltung (im `AIR_GAP_MODE=true` strikt offline) | [github.com/huggingface/huggingface_hub](https://github.com/huggingface/huggingface_hub) |
+| **ONNX Runtime** | MIT License | Leistungsoptimierte Inferenz-Engine für Gesichtsmodelle (optional `onnxruntime-gpu`) | [onnxruntime.ai](https://onnxruntime.ai/) |
+| **InsightFace** | Non-Commercial / MIT | Optionale Gesichtslokalisierung (RetinaFace) & Extraktion (Opt-in) | [github.com/deepinsight/insightface](https://github.com/deepinsight/insightface) |
+| **Tesseract OCR (5.x) & `tessdata`** | Apache 2.0 | Lokale OCR/HTR (`deu`, `deu_latf`/`frk`, `eng`, `lat`, `osd`) | [github.com/tesseract-ocr/tesseract](https://github.com/tesseract-ocr/tesseract) |
 | **Pillow (PIL)** | HPND License | Bilddekodierung, EXIF/IPTC-Extraktion, Caching | [python-pillow.org](https://python-pillow.org/) |
 | **NumPy** | BSD 3-Clause | Mathematische Vektor- & Matrixoperationen | [numpy.org](https://numpy.org/) |
+| **SciPy** | BSD 3-Clause | Wissenschaftliche Numerik & Bildanalyse-Hilfsfunktionen | [scipy.org](https://scipy.org/) |
 | **Scikit-learn** | BSD 3-Clause | DBSCAN-Clustering für Personengruppierung | [scikit-learn.org](https://scikit-learn.org/) |
+| **scikit-image** | BSD 3-Clause | Bildvorverarbeitung (z. B. Sauvola-Binarisierung für OCR) | [scikit-image.org](https://scikit-image.org/) |
+| **OpenCV (`opencv-python`)** | Apache 2.0 | Bildverarbeitung & Vorverarbeitung für OCR/Gesichtserkennung | [opencv.org](https://opencv.org/) |
+| **piexif** | MIT License | Lesen/Schreiben von EXIF-Metadaten (inkl. Fallback-Rotation) | [github.com/hMatoba/Piexif](https://github.com/hMatoba/Piexif) |
+| **ImageHash** | BSD 2-Clause | Perzeptuelles Hashing zur Duplikat- und Ähnlichkeitserkennung | [github.com/JohannesBuchner/imagehash](https://github.com/JohannesBuchner/imagehash) |
+| **defusedxml** | PSFL 2.0 | XXE-/Entity-Bomb-sicheres XML-Parsing (EAD/LIDO/XMP/Findbuch) | [github.com/tiran/defusedxml](https://github.com/tiran/defusedxml) |
+| **ReportLab** | BSD License | Optionale PDF-Erzeugung für Export-/Berichtsausgaben | [www.reportlab.com](https://www.reportlab.com/) |
+| **jpegtran / libjpeg-turbo** | IJG / BSD 3-Clause / Zlib | Optionales System-Binary für verlustfreie physische JPEG-Rotation | [libjpeg-turbo.org](https://libjpeg-turbo.org/) |
 | **SQLite (sqlite3)** | Public Domain | Relationale Metadaten-, Fixity- & Cluster-DB | [sqlite.org](https://sqlite.org/) |
 | **OpenSeadragon** | New BSD License | Lokaler IIIF 3.0 Deep-Zoom Viewer für Gigapixel-Scans | [openseadragon.github.io](https://openseadragon.github.io/) |
 | **Cropper.js** | MIT License | Interaktive Bildausschnitt-Markierung (Crop-to-Search) | [fengyuanchen.github.io/cropperjs](https://fengyuanchen.github.io/cropperjs/) |
+| **vis-network** | Apache 2.0 / MIT | Lokale Netzwerk- & Beziehungsgraph-Visualisierung (`static/vis-network.min.js`) | [visjs.github.io/vis-network](https://visjs.github.io/vis-network/) |
 | **Tailwind CSS** | MIT License | Lokales Standalone-CSS (100 % offline, kein CDN) | [tailwindcss.com](https://tailwindcss.com/) |
 | **tqdm** | MIT & MPL 2.0 | CLI-Fortschrittsanzeige beim Indexieren | [github.com/tqdm/tqdm](https://github.com/tqdm/tqdm) |
 | **pytest & anyio** | MIT License | Testframework & asynchrone Testausführung | [pytest.org](https://pytest.org/) |
+| **httpx** | BSD 3-Clause | HTTP-Client (TestClient & API-Prüfungen) | [www.python-httpx.org](https://www.python-httpx.org/) |
 | **Python-Markdown** | BSD 3-Clause | Generierung eigenständiger Offline-Dokumentationen | [python-markdown.github.io](https://python-markdown.github.io/) |
 
 ---
@@ -49,6 +63,8 @@ Dieses Dokument bietet eine vollständige Übersicht über die im System eingese
   * Die vortrainierten Modellgewichte von InsightFace (Paket `buffalo_l` mit RetinaFace & ArcFace) werden von den Autoren unter einer **nicht-kommerziellen Lizenz für Forschung, Bildung und Gemeinnützigkeit** bereitgestellt.
   * **Museen, kirchliche Einrichtungen, öffentliche Archive und Kulturprojekte:** Die interne Erschließung und Nutzung im Rahmen des öffentlichen Kultur- und Bildungsauftrags fällt unter die freie, nicht-kommerzielle Nutzung.
   * **Gewerbliche Weitervermarktung:** Sollte das System in einem kommerziellen Produkt weiterverkauft oder gewerblich betrieben werden, ist entweder eine kommerzielle Lizenz bei den InsightFace-Autoren anzufragen oder das Modell durch ein vollständig unter Apache 2.0 / MIT lizenziertes Modell (z. B. FaceNet oder MagFace) zu ersetzen.
+  * **Optionale Abgrenzung im Produktivbetrieb:** Die Gesichtserkennung ist als **optionales Opt-in-Modul** umgesetzt und standardmäßig deaktiviert (`ENABLE_FACE_RECOGNITION=false`). Die semantische Bildsuche (OpenCLIP), OCR/HTR (Tesseract), IIIF, Thesaurus, Export- und Bestandserhaltungsfunktionen sind vollständig ohne InsightFace nutzbar.
+  * **Vor der PSO-Freigabe:** Die Einordnung der Einrichtung als nicht-kommerzielle Kultur-/Archivinstitution sollte im Freigabeprotokoll explizit bestätigt oder das InsightFace-Modul dauerhaft deaktiviert bleiben.
 
 ---
 
@@ -258,5 +274,63 @@ and non-commercial cultural/heritage preservation purposes only.
 Commercial redistribution, commercial deployment, or commercial services utilizing
 the pre-trained model weights are strictly prohibited without an explicit commercial
 license from the InsightFace project authors.
+```
+
+### G. BSD 2-Clause License
+*Betrifft: ImageHash*
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### H. Python Software Foundation License Version 2 (PSFL 2.0)
+*Betrifft: defusedxml*
+
+```text
+PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2
+
+1. This LICENSE AGREEMENT is between the Python Software Foundation ("PSF"), and
+   the Individual or Organization ("Licensee") accessing and otherwise using this
+   software in source or binary form and its associated documentation.
+2. Subject to the terms and conditions of this License Agreement, PSF hereby
+   grants Licensee a nonexclusive, royalty-free, world-wide license to reproduce,
+   analyze, test, perform and/or display publicly, prepare derivative works,
+   distribute, and otherwise use the Software alone or in any derivative version,
+   provided, however, that PSF's License Agreement and notice of copyright are
+   retained.
+3. THE SOFTWARE IS PROVIDED "AS IS" WITHOUT ANY WARRANTY OF ANY KIND.
+```
+
+### I. IJG / libjpeg-turbo Licenses (Modified BSD 3-Clause & zlib)
+*Betrifft: optionales System-Binary `jpegtran` (`libjpeg-turbo`)*
+
+```text
+libjpeg-turbo is covered by three compatible BSD-style open source licenses:
+- The IJG (Independent JPEG Group) License (core libjpeg)
+- The Modified (3-clause) BSD License (TurboJPEG / SIMD extensions)
+- The zlib License (SIMD code portions)
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the corresponding copyright notices and disclaimers
+are retained. The software is provided "as is" without warranty of any kind.
 ```
 

@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from app.core.config import settings
 from app.core.security import validate_safe_image_path
 from app.core.auth import (
+    Role,
     User,
     ensure_item_accessible,
     require_admin,
@@ -1326,6 +1327,7 @@ def label_cluster(
             target_type="CLUSTER",
             target_id=cluster_id,
             details={"new_label": final_label.strip(), "updated_faces": updated_count, "labeled_by": curator_name},
+            operator=curator_name,
         )
     except Exception as e:
         logger.warning("Konnte Cluster nicht in SQLite speichern: %s", e)
@@ -1372,6 +1374,7 @@ def label_single_face(
             target_type="FACE",
             target_id=face_id,
             details={"label": request.label.strip(), "labeled_by": curator_name},
+            operator=curator_name,
         )
         return res
     except ValueError as e:
@@ -1418,6 +1421,14 @@ def update_face_curation_status(
         collection_name=settings.COLLECTION_FACES,
         payload={"curation_status": new_status},
         points=[face_id],
+    )
+
+    metadata_db.add_audit_log(
+        action="UPDATE_FACE_CURATION_STATUS",
+        target_type="FACE",
+        target_id=face_id,
+        details={"curation_status": new_status},
+        operator=curator.username if curator else "curator",
     )
 
     try:
@@ -1590,6 +1601,7 @@ def merge_clusters(
             "target_label": request.target_label,
             "merged_count": result.get("merged_count", 0),
         },
+        operator=curator.username if curator else "curator",
     )
 
     return result
@@ -1620,6 +1632,7 @@ def remove_face_from_cluster(
         target_type="FACE",
         target_id=face_id,
         details={"reason": "Nicht diese Person"},
+        operator=curator.username if curator else "curator",
     )
 
     return {
@@ -1733,11 +1746,30 @@ def rotate_image(
     """
     Dreht ein Bild:
     - Standard: Revisionssichere virtuelle Drehung via SQLite/Qdrant edit_settings (Bitstream Preservation: Master bleibt 100% unverändert).
-    - Bei virtual=False: Physische verlustfreie DCT-Transposition.
+    - Bei virtual=False: Physische verlustfreie DCT-Transposition (nur Admin + explizites Opt-In).
     """
+    if not req.virtual:
+        if not curator or curator.role != Role.ADMIN:
+            raise HTTPException(
+                status_code=403,
+                detail="Physische Master-Rotation (virtual=False) ist nur für Administratoren zulässig.",
+            )
+        if getattr(settings, "ARCHIVE_READ_ONLY_MASTERS", True) or not getattr(settings, "ALLOW_PHYSICAL_MASTER_ROTATION", False):
+            raise HTTPException(
+                status_code=403,
+                detail="Archiv-Schreibschutz aktiv: Physische Master-Rotation erfordert ARCHIVE_READ_ONLY_MASTERS=false und ALLOW_PHYSICAL_MASTER_ROTATION=true.",
+            )
+
     file_path = validate_safe_image_path(req.path)
     try:
         result = rotation_service.rotate_image(file_path=file_path, angle=req.angle, virtual=req.virtual)
+        metadata_db.add_audit_log(
+            action="ROTATE_IMAGE",
+            target_type="IMAGE",
+            target_id=str(file_path),
+            details={"angle": req.angle, "virtual": req.virtual, "method": result.get("rotation_method")},
+            operator=curator.username if curator else "curator",
+        )
         return result
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
@@ -2678,6 +2710,15 @@ def get_audit_log(
     return metadata_db.get_audit_logs(limit=limit, target_type=target_type, target_id=target_id)
 
 
+def _sanitize_csv_cell(value: Any) -> Any:
+    """Entschärft mögliche Tabellenkalkulations-Formeln (=, +, -, @, Tab, CR) gegen CSV-Injection."""
+    if isinstance(value, str) and value:
+        stripped = value.lstrip()
+        if (stripped and stripped[0] in ("=", "+", "-", "@")) or value[0] in ("\t", "\r"):
+            return f"'{value}"
+    return value
+
+
 @router.get("/system/audit-log/export")
 def export_audit_log(
     export_format: str = Query("json", alias="format", description="Export-Format: json oder csv"),
@@ -2703,6 +2744,7 @@ def export_audit_log(
             row = dict(log)
             if isinstance(row.get("details"), (dict, list)):
                 row["details"] = json.dumps(row["details"], ensure_ascii=False)
+            row = {k: _sanitize_csv_cell(v) for k, v in row.items()}
             writer.writerow(row)
 
         return Response(
@@ -2860,15 +2902,20 @@ def get_image_xmp(
 @router.post("/images/xmp/write")
 def write_image_xmp(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
-    force_mirror: bool = Query(default=False, description="Erzwinge Speicherung im lokalen Spiegelordner"),
+    force_mirror: bool = Query(default=True, description="Speicherung im lokalen Spiegelordner (Standard: True zum Schutz der Master-Verzeichnisse)"),
     qdrant: QdrantService = Depends(get_qdrant_service),
     curator: Optional[User] = Depends(require_curator),
 ):
     """
-    Schreibt die XMP-Sidecar-Datei physisch auf die Festplatte (bevorzugt neben dem Masterbild,
-    Fallback in den lokalen Metadaten-Spiegelordner).
+    Schreibt die XMP-Sidecar-Datei physisch auf die Festplatte (standardmäßig im lokalen
+    Metadaten-Spiegelordner zum Schutz der Master-Verzeichnisse).
     """
     from app.services.xmp_service import xmp_service
+    if not force_mirror and getattr(settings, "ARCHIVE_READ_ONLY_MASTERS", True):
+        raise HTTPException(
+            status_code=403,
+            detail="Master-Schreibschutz aktiv (ARCHIVE_READ_ONLY_MASTERS=True): XMP-Sidecars dürfen nur im Spiegelverzeichnis gespeichert werden (force_mirror=True).",
+        )
     file_path = validate_safe_image_path(path)
 
     meta = {}
@@ -2903,6 +2950,13 @@ def write_image_xmp(
         persons=persons,
         iconclass=meta.get("iconclass"),
         force_mirror=force_mirror,
+    )
+    metadata_db.add_audit_log(
+        action="WRITE_XMP",
+        target_type="IMAGE",
+        target_id=str(file_path),
+        details={"location": result.get("location"), "force_mirror": force_mirror},
+        operator=curator.username if curator else "curator",
     )
     return result
 
@@ -2990,14 +3044,14 @@ def export_findbuch_csv(
         persons_str = ", ".join(it.persons) if it.persons else ""
         writer.writerow([
             idx,
-            it.signature or "",
-            it.title or it.file_name or f"Objekt {idx}",
-            it.date or "",
-            it.creator or "",
-            persons_str,
-            it.notes or "",
-            it.file_name or (Path(it.file_path).name if it.file_path else ""),
-            it.file_path or ""
+            _sanitize_csv_cell(it.signature or ""),
+            _sanitize_csv_cell(it.title or it.file_name or f"Objekt {idx}"),
+            _sanitize_csv_cell(it.date or ""),
+            _sanitize_csv_cell(it.creator or ""),
+            _sanitize_csv_cell(persons_str),
+            _sanitize_csv_cell(it.notes or ""),
+            _sanitize_csv_cell(it.file_name or (Path(it.file_path).name if it.file_path else "")),
+            _sanitize_csv_cell(it.file_path or ""),
         ])
 
     csv_data = output.getvalue().encode("utf-8-sig")  # UTF-8 mit BOM für Microsoft Excel

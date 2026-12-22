@@ -1,0 +1,26 @@
+# Caddy Reverse-Proxy-Vorlage für das Lokale Bildarchiv-Suchsystem
+# Platzierung z. B. unter /etc/caddy/Caddyfile
+# Für interne CA: "tls internal" belassen; für eigene PKI Zertifikatspfade angeben.
+
+archiv.example.local {
+    tls internal
+    # Alternative mit vorhandenen Zertifikaten:
+    # tls /etc/ssl/certs/bildersuche.crt /etc/ssl/private/bildersuche.key
+
+    header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+    request_body {
+        max_size 260MB
+    }
+
+    reverse_proxy 127.0.0.1:8000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto https
+        header_up X-Forwarded-Host {host}
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+    }
+}

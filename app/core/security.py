@@ -40,18 +40,19 @@ def get_allowed_base_dirs() -> list[Path]:
         except Exception:
             continue
 
-    # Dynamisch eingehängte Netzlaufwerke und Wechselmedien automatisch zulassen
-    try:
-        uid = os.getuid()
-        for mount_root in [Path(f"/run/user/{uid}/gvfs"), Path("/media"), Path("/mnt")]:
-            if mount_root.is_dir():
-                for sub in mount_root.iterdir():
-                    if sub.is_dir():
-                        r = sub.resolve()
-                        if r not in allowed_dirs:
-                            allowed_dirs.append(r)
-    except Exception:
-        pass
+    # Dynamisch eingehängte Netzlaufwerke und Wechselmedien nur bei explizitem Opt-In zulassen
+    if getattr(settings, "ALLOW_DYNAMIC_MOUNT_DIRS", False):
+        try:
+            uid = os.getuid()
+            for mount_root in [Path(f"/run/user/{uid}/gvfs"), Path("/media"), Path("/mnt")]:
+                if mount_root.is_dir():
+                    for sub in mount_root.iterdir():
+                        if sub.is_dir():
+                            r = sub.resolve()
+                            if r not in allowed_dirs:
+                                allowed_dirs.append(r)
+        except Exception:
+            pass
 
     return allowed_dirs
 
@@ -168,18 +169,7 @@ def _validate_safe_path(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Ungültiger Dateipfad: {e}")
 
-    # Prüfung 1: Existenz
-    if not candidate_path.is_file():
-        raise HTTPException(status_code=404, detail=not_found_detail)
-
-    # Prüfung 2: Erlaubtes Dateiformat
-    if candidate_path.suffix.lower() not in allowed_extensions:
-        raise HTTPException(
-            status_code=403,
-            detail=f"{ext_detail_prefix} '{candidate_path.suffix}' ist aus Sicherheitsgründen nicht zugelassen.",
-        )
-
-    # Prüfung 3: Sandboxing (Verzeichnisgrenzen)
+    # Prüfung 1: Sandboxing (Verzeichnisgrenzen) VOR Existenzprüfung (verhindert Existenz-Orakel)
     allowed_dirs = get_allowed_base_dirs()
     is_allowed = False
     for base_dir in allowed_dirs:
@@ -201,6 +191,17 @@ def _validate_safe_path(
         raise HTTPException(
             status_code=403,
             detail="Zugriff verweigert: Der angeforderte Pfad liegt außerhalb der autorisierten Archivverzeichnisse.",
+        )
+
+    # Prüfung 2: Existenz
+    if not candidate_path.is_file():
+        raise HTTPException(status_code=404, detail=not_found_detail)
+
+    # Prüfung 3: Erlaubtes Dateiformat
+    if candidate_path.suffix.lower() not in allowed_extensions:
+        raise HTTPException(
+            status_code=403,
+            detail=f"{ext_detail_prefix} '{candidate_path.suffix}' ist aus Sicherheitsgründen nicht zugelassen.",
         )
 
     return candidate_path

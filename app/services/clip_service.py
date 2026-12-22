@@ -1,4 +1,5 @@
 import logging
+import os
 from pathlib import Path
 from typing import List, Union
 import torch
@@ -78,11 +79,30 @@ class ClipService:
             torch.cuda.is_available(),
         )
 
+        # Air-Gap / Offline-Modus erzwingen
+        if getattr(settings, "AIR_GAP_MODE", False):
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+        local_weights = getattr(settings, "CLIP_LOCAL_WEIGHTS_PATH", None)
+        if local_weights:
+            weights_path = Path(local_weights)
+            if not weights_path.is_file():
+                raise FileNotFoundError(
+                    f"Air-Gap-Konfiguration: Lokale OpenCLIP-Gewichtsdatei nicht gefunden: {weights_path}"
+                )
+            self.pretrained = str(weights_path)
+
+        create_kwargs = {"device": self.device}
+        cache_dir = getattr(settings, "CLIP_CACHE_DIR", None)
+        if cache_dir:
+            create_kwargs["cache_dir"] = cache_dir
+
         try:
             self.model, _, self.preprocess = open_clip.create_model_and_transforms(
                 self.model_name,
                 pretrained=self.pretrained,
-                device=self.device,
+                **create_kwargs,
             )
             self.tokenizer = open_clip.get_tokenizer(self.model_name)
             self.model.eval()
