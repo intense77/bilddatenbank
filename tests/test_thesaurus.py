@@ -139,16 +139,6 @@ from app.api.deps import get_clip_service, get_qdrant_service
 
 
 @pytest.fixture
-def auth_headers():
-    curator_cred = f"{settings.AUTH_DEFAULT_CURATOR_USER}:{settings.AUTH_DEFAULT_CURATOR_PASSWORD}".encode("utf-8")
-    viewer_cred = f"{settings.AUTH_DEFAULT_VIEWER_USER}:{settings.AUTH_DEFAULT_VIEWER_PASSWORD}".encode("utf-8")
-    return {
-        "curator": {"Authorization": "Basic " + base64.b64encode(curator_cred).decode("ascii")},
-        "viewer": {"Authorization": "Basic " + base64.b64encode(viewer_cred).decode("ascii")},
-    }
-
-
-@pytest.fixture
 def temp_thesaurus_image_dir():
     temp_dir = tempfile.mkdtemp(prefix="test_thesaurus_")
     orig_dirs = list(settings.ALLOWED_IMAGE_DIRS)

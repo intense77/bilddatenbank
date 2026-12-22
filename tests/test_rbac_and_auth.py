@@ -28,34 +28,50 @@ def test_password_hashing():
     assert verify_password("FalschesPasswort", hashed) is False
 
 
-def test_default_user_seeding():
-    """Prüft, dass Standardbenutzer (admin, archivar, lesesaal) in SQLite initialisiert sind."""
-    admin_user = metadata_db.get_user_by_username("admin")
+def test_default_user_seeding(tmp_path, monkeypatch):
+    """Prüft, dass ohne explizite Env-Passwörter keine Standardbenutzer angelegt werden, mit ihnen jedoch sauber geseeded wird."""
+    from app.services.metadata_db import MetadataDatabase
+
+    # 1. Fail-closed: Keine Passwörter gesetzt -> leere DB bleibt leer
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_ADMIN_PASSWORD", None)
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_CURATOR_PASSWORD", None)
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_VIEWER_PASSWORD", None)
+    db_empty = MetadataDatabase(db_path=tmp_path / "empty_no_defaults.db")
+    assert db_empty.list_users() == []
+
+    # 2. Explizit gesetzte Passwörter -> Benutzer werden sicher gehasht angelegt
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_ADMIN_PASSWORD", "TempAdmin!9876")
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_CURATOR_PASSWORD", "TempCurator!9876")
+    monkeypatch.setattr(settings, "AUTH_DEFAULT_VIEWER_PASSWORD", "TempViewer!9876")
+    db_seeded = MetadataDatabase(db_path=tmp_path / "seeded_explicit.db")
+
+    admin_user = db_seeded.get_user_by_username(settings.AUTH_DEFAULT_ADMIN_USER)
     assert admin_user is not None
     assert admin_user["role"] == "admin"
-    assert verify_password(settings.AUTH_DEFAULT_ADMIN_PASSWORD, admin_user["password_hash"])
+    assert verify_password("TempAdmin!9876", admin_user["password_hash"])
 
-    curator_user = metadata_db.get_user_by_username("archivar")
+    curator_user = db_seeded.get_user_by_username(settings.AUTH_DEFAULT_CURATOR_USER)
     assert curator_user is not None
     assert curator_user["role"] == "curator"
-    assert verify_password(settings.AUTH_DEFAULT_CURATOR_PASSWORD, curator_user["password_hash"])
+    assert verify_password("TempCurator!9876", curator_user["password_hash"])
 
-    viewer_user = metadata_db.get_user_by_username("lesesaal")
+    viewer_user = db_seeded.get_user_by_username(settings.AUTH_DEFAULT_VIEWER_USER)
     assert viewer_user is not None
     assert viewer_user["role"] == "viewer"
-    assert verify_password(settings.AUTH_DEFAULT_VIEWER_PASSWORD, viewer_user["password_hash"])
+    assert verify_password("TempViewer!9876", viewer_user["password_hash"])
 
 
-def test_login_and_logout_flow():
+def test_login_and_logout_flow(test_users):
     """Testet Login (Token + Cookie), Abfrage /api/auth/me und Logout."""
     client = TestClient(app)
+    curator = test_users["curator"]
 
     # 1. Fehlgeschlagener Login
-    res_fail = client.post("/api/auth/login", json={"username": "admin", "password": "wrongpassword"})
+    res_fail = client.post("/api/auth/login", json={"username": test_users["admin"]["username"], "password": "wrongpassword"})
     assert res_fail.status_code == 401
 
     # 2. Erfolgreicher Login als Archivar (Kurator)
-    res_login = client.post("/api/auth/login", json={"username": "archivar", "password": settings.AUTH_DEFAULT_CURATOR_PASSWORD})
+    res_login = client.post("/api/auth/login", json={"username": curator["username"], "password": curator["password"]})
     assert res_login.status_code == 200
     login_data = res_login.json()
     assert "token" in login_data
@@ -66,14 +82,14 @@ def test_login_and_logout_flow():
     # 3. GET /api/auth/me mit Bearer Token
     res_me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert res_me.status_code == 200
-    assert res_me.json()["username"] == "archivar"
+    assert res_me.json()["username"] == curator["username"]
     assert res_me.json()["role"] == "curator"
 
     # 4. GET /api/auth/me mit Session Cookie
     client.cookies.set("session_id", token)
     res_me_cookie = client.get("/api/auth/me")
     assert res_me_cookie.status_code == 200
-    assert res_me_cookie.json()["username"] == "archivar"
+    assert res_me_cookie.json()["username"] == curator["username"]
 
     # 5. Logout
     res_logout = client.post("/api/auth/logout")
@@ -95,11 +111,11 @@ def test_anonymous_lesesaal_viewer_role():
     assert "Lesesaal" in data["display_name"]
 
 
-def test_user_management_rbac():
+def test_user_management_rbac(test_users, auth_headers):
     """Prüft, dass nur Administratoren Benutzer erstellen, auflisten und löschen können."""
     client_viewer = TestClient(app)
     client_admin = TestClient(app)
-    client_admin.headers["Authorization"] = "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"
+    client_admin.headers.update(auth_headers["admin"])
 
     # 1. Lesesaal-Gast darf keine Benutzer auflisten (403)
     res_list_viewer = client_viewer.get("/api/auth/users")
@@ -109,7 +125,7 @@ def test_user_management_rbac():
     res_list_admin = client_admin.get("/api/auth/users")
     assert res_list_admin.status_code == 200
     users = res_list_admin.json()
-    assert any(u["username"] == "admin" for u in users)
+    assert any(u["username"] == test_users["admin"]["username"] for u in users)
 
     # 3. Administrator erstellt neuen Benutzer
     new_username = "test_forscher_2026"
@@ -138,7 +154,7 @@ def test_user_management_rbac():
     assert res_del.status_code == 200
 
 
-def test_endpoint_protection_by_roles(tmp_path):
+def test_endpoint_protection_by_roles(tmp_path, auth_headers):
     """
     Testet die Absicherung geschützter Endpunkte nach Rollen:
     - Viewer darf keine Metadaten speichern (403)
@@ -147,9 +163,9 @@ def test_endpoint_protection_by_roles(tmp_path):
     """
     client_viewer = TestClient(app)
     client_curator = TestClient(app)
-    client_curator.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
+    client_curator.headers.update(auth_headers["curator"])
     client_admin = TestClient(app)
-    client_admin.headers["Authorization"] = "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"
+    client_admin.headers.update(auth_headers["admin"])
 
     # Testdatei im data-Ordner
     test_img = Path("data/test_rbac_img.jpg")
@@ -191,7 +207,7 @@ def test_endpoint_protection_by_roles(tmp_path):
         test_img.unlink(missing_ok=True)
 
 
-def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path):
+def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path, auth_headers):
     """
     Testet § 11 KDG / Art. 9 DSGVO Konformität:
     - Lesesaal-Gäste (Viewer) sehen bei Bilddetails nur verifizierte Gesichter (VERIFIED).
@@ -245,7 +261,7 @@ def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path):
             ([face_unverified, face_verified], None),
         ]
         client_curator = TestClient(app)
-        client_curator.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
+        client_curator.headers.update(auth_headers["curator"])
         res_c = client_curator.get(f"/images/details?path={str(test_img.resolve())}")
         assert res_c.status_code == 200
         faces_curator = res_c.json().get("faces", [])
@@ -260,7 +276,7 @@ def test_kdg_section_11_biometrics_filtering_for_viewer(tmp_path):
         test_img.unlink(missing_ok=True)
 
 
-def test_kdg_section_11_cluster_filtering_for_viewer():
+def test_kdg_section_11_cluster_filtering_for_viewer(auth_headers):
     """
     Testet § 11 KDG Filterung für Personen-Cluster:
     - Viewer sieht nur namentlich benannte Cluster (z. B. 'Bischof Müller'), keine anonymen 'cluster_X' / 'Person #X'.
@@ -286,7 +302,7 @@ def test_kdg_section_11_cluster_filtering_for_viewer():
 
         # 2. Kurator
         client_curator = TestClient(app)
-        client_curator.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
+        client_curator.headers.update(auth_headers["curator"])
         res_c = client_curator.get("/faces/clusters")
         assert res_c.status_code == 200
         clusters_c = res_c.json()
@@ -295,35 +311,36 @@ def test_kdg_section_11_cluster_filtering_for_viewer():
         app.dependency_overrides.pop(get_clustering_service, None)
 
 
-def test_login_rate_limiting_and_reset():
+def test_login_rate_limiting_and_reset(test_users):
     """Prüft Brute-Force-Schutz (HTTP 429 nach zu vielen Fehlversuchen) und Reset nach gültigem Login."""
     from app.api.routes.auth import _login_rate_limiter
 
     client = TestClient(app)
+    curator = test_users["curator"]
     orig_max = settings.AUTH_LOGIN_MAX_ATTEMPTS
     orig_win = settings.AUTH_LOGIN_LOCKOUT_SECONDS
     settings.AUTH_LOGIN_MAX_ATTEMPTS = 3
     settings.AUTH_LOGIN_LOCKOUT_SECONDS = 60
-    _login_rate_limiter.reset("testclient", "archivar")
+    _login_rate_limiter.reset("testclient", curator["username"])
 
     try:
         for _ in range(3):
-            r = client.post("/auth/login", json={"username": "archivar", "password": "falsch"})
+            r = client.post("/auth/login", json={"username": curator["username"], "password": "falsch"})
             assert r.status_code == 401
 
-        r_blocked = client.post("/auth/login", json={"username": "archivar", "password": "falsch"})
+        r_blocked = client.post("/auth/login", json={"username": curator["username"], "password": "falsch"})
         assert r_blocked.status_code == 429
         assert "Retry-After" in r_blocked.headers
 
         # Reset nach manuellem Zurücksetzen -> gültiger Login klappt wieder
-        _login_rate_limiter.reset("testclient", "archivar")
+        _login_rate_limiter.reset("testclient", curator["username"])
         r_ok = client.post(
             "/auth/login",
-            json={"username": "archivar", "password": settings.AUTH_DEFAULT_CURATOR_PASSWORD},
+            json={"username": curator["username"], "password": curator["password"]},
         )
         assert r_ok.status_code == 200
     finally:
         settings.AUTH_LOGIN_MAX_ATTEMPTS = orig_max
         settings.AUTH_LOGIN_LOCKOUT_SECONDS = orig_win
-        _login_rate_limiter.reset("testclient", "archivar")
+        _login_rate_limiter.reset("testclient", curator["username"])
 

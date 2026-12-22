@@ -173,7 +173,7 @@ def _basic_auth_header(username: str, password: str) -> dict:
     return {"Authorization": f"Basic {token}"}
 
 
-def test_http_kdg_blocked_item_endpoints(tmp_path: Path):
+def test_http_kdg_blocked_item_endpoints(tmp_path: Path, auth_headers):
     """Prüft HTTP-Sperre (403 für Lesesaal/Viewer, 200 für Archivar) auf Serve-, Details- und IIIF-Routen."""
     test_file = (tmp_path / "kdg_http_protected.jpg").resolve()
     Image.new("RGB", (64, 64), color=(120, 40, 40)).save(test_file, "JPEG")
@@ -185,14 +185,8 @@ def test_http_kdg_blocked_item_endpoints(tmp_path: Path):
     mock_qdrant.client.scroll.return_value = ([], None)
     app.dependency_overrides[get_qdrant_service] = lambda: mock_qdrant
 
-    curator_headers = _basic_auth_header(
-        settings.AUTH_DEFAULT_CURATOR_USER,
-        settings.AUTH_DEFAULT_CURATOR_PASSWORD,
-    )
-    viewer_headers = _basic_auth_header(
-        settings.AUTH_DEFAULT_VIEWER_USER,
-        settings.AUTH_DEFAULT_VIEWER_PASSWORD,
-    )
+    curator_headers = auth_headers["curator"]
+    viewer_headers = auth_headers["viewer"]
 
     try:
         metadata_db.set_item_protection(
@@ -231,15 +225,12 @@ def test_http_kdg_blocked_item_endpoints(tmp_path: Path):
             conn.close()
 
 
-def test_findbuch_preview_path_traversal_rejected(tmp_path: Path):
+def test_findbuch_preview_path_traversal_rejected(tmp_path: Path, auth_headers):
     """Prüft, dass /api/archive/findbuch/preview Pfade außerhalb erlaubter Verzeichnisse oder unzulässige Endungen mit 403 ablehnt."""
     outside_csv = (tmp_path / "outside_findbuch.csv").resolve()
     outside_csv.write_text("signatur;titel\nA-1;Test\n", encoding="utf-8")
 
-    curator_headers = _basic_auth_header(
-        settings.AUTH_DEFAULT_CURATOR_USER,
-        settings.AUTH_DEFAULT_CURATOR_PASSWORD,
-    )
+    curator_headers = auth_headers["curator"]
     client = TestClient(app)
 
     for bad_path in ["/etc/passwd", str(outside_csv)]:
@@ -251,7 +242,7 @@ def test_findbuch_preview_path_traversal_rejected(tmp_path: Path):
         assert resp.status_code == 403, f"Erwartet 403 für {bad_path}, bekam {resp.status_code}: {resp.text}"
 
 
-def test_purge_biometrics_clears_cached_face_crops(tmp_path: Path):
+def test_purge_biometrics_clears_cached_face_crops(tmp_path: Path, auth_headers):
     """Prüft, dass KDG-§-23-Purge auch gecachte Gesichts-Crops im Thumbnail-Cache entfernt."""
     from types import SimpleNamespace
     from unittest.mock import patch
@@ -275,10 +266,7 @@ def test_purge_biometrics_clears_cached_face_crops(tmp_path: Path):
         None,
     )
     app.dependency_overrides[get_qdrant_service] = lambda: mock_qdrant
-    admin_headers = _basic_auth_header(
-        settings.AUTH_DEFAULT_ADMIN_USER,
-        settings.AUTH_DEFAULT_ADMIN_PASSWORD,
-    )
+    admin_headers = auth_headers["admin"]
 
     try:
         client = TestClient(app)

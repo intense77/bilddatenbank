@@ -1085,9 +1085,9 @@ async def search_faces_by_image(
     image_path: Optional[str] = Query(None, description="Alternativ: Pfad zu einer lokalen Bilddatei"),
     limit: int = Query(default=10, ge=1, le=50, description="Maximale Anzahl an Treffern"),
     score_threshold: Optional[float] = Query(default=None, ge=-1.0, le=1.0, description="Mindest-Score"),
+    curator: User = Depends(require_curator),
     face_service: FaceService = Depends(get_face_service),
     qdrant: QdrantService = Depends(get_qdrant_service),
-    current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Nimmt ein hochgeladenes Bild oder einen Crop, extrahiert das Gesicht
@@ -2842,6 +2842,8 @@ def get_image_xmp(
         date=meta.get("date"),
         signature=meta.get("signature"),
         persons=persons,
+        verified_only=is_viewer_only(current_user),
+        qdrant_service=qdrant,
     )
 
     filename = f"{file_path.stem}.xmp"
@@ -2908,10 +2910,12 @@ def write_image_xmp(
 @router.post("/export/xmp-zip")
 def export_xmp_zip(
     request: XmpBatchRequest,
+    qdrant: QdrantService = Depends(get_qdrant_service),
     current_user: Optional[User] = Depends(get_current_user),
 ):
     """
     Bündelt XMP-Sidecars für eine Liste ausgewählter Bilder in ein ZIP-Archiv.
+    Im Lesesaal-Modus (Viewer) werden unbestätigte KI_AUTO-Regionen ausgeblendet (§ 11 KDG).
     """
     from datetime import datetime
     from app.services.xmp_service import xmp_service
@@ -2919,7 +2923,11 @@ def export_xmp_zip(
     _ensure_export_items_accessible(request.items, current_user)
 
     items_dict = [it.model_dump() for it in request.items]
-    zip_bytes = xmp_service.generate_zip_export(items_dict)
+    zip_bytes = xmp_service.generate_zip_export(
+        items_dict,
+        verified_only=is_viewer_only(current_user),
+        qdrant_service=qdrant,
+    )
 
     date_str = datetime.now().strftime("%Y%m%d_%H%M")
     filename = f"XMP_Sidecars_{date_str}.zip"

@@ -2,15 +2,17 @@ version: '3.8'
 
 services:
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:${QDRANT_IMAGE_TAG:-v1.13.4}
     container_name: archive_qdrant
     restart: unless-stopped
     ports:
-      - "6333:6333" # REST API & Web UI (http://localhost:6333/dashboard)
-      - "6334:6334" # gRPC API
+      - "127.0.0.1:6333:6333" # REST API & Web UI (nur localhost)
+      - "127.0.0.1:6334:6334" # gRPC API (nur localhost)
     volumes:
       - ./qdrant_storage:/qdrant/storage
     environment:
       - QDRANT__SERVICE__ENABLE_STATIC_CONTENT=1
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:-}
     mem_limit: 16g
+    memswap_limit: 24g
     mem_reservation: 4g

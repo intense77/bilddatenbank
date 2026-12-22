@@ -2053,29 +2053,44 @@ class MetadataDatabase:
     # ========================================================
 
     def _seed_default_users(self) -> None:
-        """Legt Standardbenutzer (Admin, Archivar, Lesesaal) an, falls noch keine existieren."""
+        """Legt initiale Benutzer nur an, wenn die DB leer ist und Passwörter explizit per Env gesetzt wurden."""
         try:
             with self._get_connection() as conn:
                 count = conn.execute("SELECT COUNT(*) FROM users;").fetchone()[0]
-                if count == 0:
-                    from app.core.config import settings
-                    from app.core.auth import hash_password
+                if count > 0:
+                    return
 
-                    defaults = [
-                        (settings.AUTH_DEFAULT_ADMIN_USER, hash_password(settings.AUTH_DEFAULT_ADMIN_PASSWORD), "admin", "Archiv-Administrator"),
-                        (settings.AUTH_DEFAULT_CURATOR_USER, hash_password(settings.AUTH_DEFAULT_CURATOR_PASSWORD), "curator", "Archivar / Wissenschaftl. Mitarbeiter"),
-                        (settings.AUTH_DEFAULT_VIEWER_USER, hash_password(settings.AUTH_DEFAULT_VIEWER_PASSWORD), "viewer", "Lesesaal-Arbeitsplatz"),
-                    ]
-                    for username, p_hash, role, display in defaults:
-                        conn.execute(
-                            """
-                            INSERT OR IGNORE INTO users (username, password_hash, role, display_name)
-                            VALUES (?, ?, ?, ?);
-                            """,
-                            (username, p_hash, role, display),
-                        )
+                from app.core.config import settings
+                from app.core.auth import hash_password
+
+                candidates = [
+                    (settings.AUTH_DEFAULT_ADMIN_USER, settings.AUTH_DEFAULT_ADMIN_PASSWORD, "admin", "Archiv-Administrator"),
+                    (settings.AUTH_DEFAULT_CURATOR_USER, settings.AUTH_DEFAULT_CURATOR_PASSWORD, "curator", "Archivar / Wissenschaftl. Mitarbeiter"),
+                    (settings.AUTH_DEFAULT_VIEWER_USER, settings.AUTH_DEFAULT_VIEWER_PASSWORD, "viewer", "Lesesaal-Arbeitsplatz"),
+                ]
+
+                seeded_users = []
+                for username, raw_password, role, display in candidates:
+                    if not raw_password or not raw_password.strip():
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO users (username, password_hash, role, display_name)
+                        VALUES (?, ?, ?, ?);
+                        """,
+                        (username, hash_password(raw_password), role, display),
+                    )
+                    seeded_users.append(username)
+
+                if seeded_users:
                     conn.commit()
-                    logger.info("Standard-Benutzer (admin, archivar, lesesaal) erfolgreich initialisiert.")
+                    logger.info("Initiale Benutzer aus Umgebungsvariablen angelegt: %s", ", ".join(seeded_users))
+                else:
+                    logger.warning(
+                        "Keine Benutzer in der Datenbank vorhanden und keine AUTH_DEFAULT_*_PASSWORD-Variablen gesetzt. "
+                        "Es wurden keine unsicheren Standardkonten angelegt. Bitte initialen Admin anlegen via: "
+                        "'python -m app.core.auth --create-admin' oder einmaliges Setzen von AUTH_DEFAULT_ADMIN_PASSWORD in .env."
+                    )
         except Exception as e:
             logger.debug("Initialisierung der Standardbenutzer übersprungen/fehlgeschlagen: %s", e)
 

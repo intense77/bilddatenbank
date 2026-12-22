@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException
 
 from app.api.deps import get_network_service
+from app.core.config import settings
 from app.core.auth import (
     User,
     get_current_user,
@@ -18,6 +19,14 @@ from app.core.auth import (
 from app.services.network_service import NetworkService, normalize_cluster_id
 
 router = APIRouter(tags=["Personen-Netzwerk"])
+
+
+def _ensure_biometrics_enabled() -> None:
+    if not settings.ENABLE_FACE_RECOGNITION:
+        raise HTTPException(
+            status_code=403,
+            detail="Biometrische Gesichtserkennung ist in der Systemkonfiguration deaktiviert (ENABLE_FACE_RECOGNITION=false).",
+        )
 
 
 def _ensure_cluster_accessible(cluster_id: str, current_user: Optional[User]) -> None:
@@ -41,6 +50,7 @@ def get_person_co_occurrences(
     Ermittelt alle Personen, die auf denselben Bildern wie cluster_id vorkommen.
     Liefert Liste: [{"cluster_id": str, "name": str, "shared_count": int, "thumbnail_url": str}]
     """
+    _ensure_biometrics_enabled()
     _ensure_cluster_accessible(cluster_id, current_user)
     results = network_service.get_co_occurrences(cluster_id=cluster_id, limit=limit)
     if is_viewer_only(current_user):
@@ -65,6 +75,7 @@ def get_person_network_graph(
     - nodes: id, label, image, size, shape
     - edges: from, to, value (gemeinsame Fotos)
     """
+    _ensure_biometrics_enabled()
     _ensure_cluster_accessible(cluster_id, current_user)
     graph = network_service.get_network_graph(cluster_id=cluster_id, depth=depth, min_shared=min_shared)
     if is_viewer_only(current_user) and isinstance(graph, dict):
@@ -99,6 +110,7 @@ def get_shared_images(
     """
     Liefert die Schnittmenge aller Bilder, auf denen Person A und Person B gleichzeitig markiert sind.
     """
+    _ensure_biometrics_enabled()
     _ensure_cluster_accessible(person_a, current_user)
     _ensure_cluster_accessible(person_b, current_user)
     images = network_service.get_shared_images(cluster_a=person_a, cluster_b=person_b, limit=limit)

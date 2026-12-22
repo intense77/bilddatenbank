@@ -81,7 +81,7 @@ def test_mwg_regions_xml_generation():
     assert "Bischof Johann" in person_names
 
 
-def test_update_face_curation_status_endpoint():
+def test_update_face_curation_status_endpoint(auth_headers):
     from fastapi.testclient import TestClient
     from app.main import app
     from app.api.deps import get_qdrant_service
@@ -98,7 +98,7 @@ def test_update_face_curation_status_endpoint():
 
     app.dependency_overrides[get_qdrant_service] = lambda: mock_qdrant
     client = TestClient(app)
-    client.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
+    client.headers.update(auth_headers["curator"])
 
     try:
         # 1. Successful update to VERIFIED

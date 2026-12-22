@@ -43,15 +43,18 @@ class XmpService:
     def get_image_regions(
         self,
         image_path: Union[str, Path],
+        verified_only: bool = False,
+        qdrant_service: Any = None,
     ) -> Tuple[List[Dict[str, Any]], Optional[int], Optional[int]]:
         """
         Liest alle biometrisch detektierten Gesichts-Regionen und Bilddimensionen
         aus der Qdrant-Vektordatenbank aus.
+        Wenn verified_only=True, werden nur verifizierte Regionen (curation_status == 'VERIFIED') zurückgegeben.
         """
         try:
             from app.api.deps import get_qdrant_service
             from qdrant_client.http import models as rest_models
-            qdrant = get_qdrant_service()
+            qdrant = qdrant_service if qdrant_service is not None else get_qdrant_service()
             path_str = str(Path(image_path).resolve())
             records, _ = qdrant.client.scroll(
                 collection_name=settings.COLLECTION_FACES,
@@ -76,6 +79,8 @@ class XmpService:
                     img_h = p.get("orig_height")
                 label = p.get("label")
                 cur_status = p.get("curation_status") or ("VERIFIED" if label else "KI_AUTO")
+                if verified_only and str(cur_status).upper() != "VERIFIED":
+                    continue
                 regions.append({
                     "name": label or "",
                     "type": "Face",
@@ -104,24 +109,58 @@ class XmpService:
         regions: Optional[List[Dict[str, Any]]] = None,
         image_width: Optional[int] = None,
         image_height: Optional[int] = None,
+        verified_only: bool = False,
+        qdrant_service: Any = None,
     ) -> str:
         """
         Erzeugt einen standardkonformen Adobe XMP (RDF/XML) Metadaten-String.
         Unterstützt Dublin Core (dc), Photoshop, IPTC Extension (PersonInImage),
         Metadata Working Group (MWG) Regionen (mwg-rs:Regions) und Iconclass-Notationen.
+        Bei verified_only=True werden unbestätigte KI_AUTO-Regionen/-Namen ausgeblendet (§ 11 KDG).
         """
         p = Path(file_path)
         persons_list = [p.strip() for p in (persons or []) if p and p.strip()]
         kw_list = [k.strip() for k in (keywords or []) if k and k.strip()]
 
+        unverified_names: set[str] = set()
         # Falls keine Regionen übergeben wurden: Automatisch aus Qdrant nachladen
         if regions is None:
-            queried_regions, q_w, q_h = self.get_image_regions(file_path)
-            regions = queried_regions
+            all_regions, q_w, q_h = self.get_image_regions(
+                file_path,
+                verified_only=False,
+                qdrant_service=qdrant_service,
+            )
+            if verified_only:
+                unverified_names = {
+                    (r.get("name") or "").strip().lower()
+                    for r in all_regions
+                    if str(r.get("curation_status") or "").upper() != "VERIFIED" and (r.get("name") or "").strip()
+                }
+                regions = [r for r in all_regions if str(r.get("curation_status") or "").upper() == "VERIFIED"]
+            else:
+                regions = all_regions
             if not image_width:
                 image_width = q_w
             if not image_height:
                 image_height = q_h
+        elif verified_only:
+            unverified_names = {
+                (r.get("name") or "").strip().lower()
+                for r in regions
+                if str(r.get("curation_status") or "").upper() != "VERIFIED" and (r.get("name") or "").strip()
+            }
+            regions = [r for r in regions if str(r.get("curation_status") or "").upper() == "VERIFIED"]
+
+        if verified_only and unverified_names:
+            verified_names_lower = {
+                (r.get("name") or "").strip().lower()
+                for r in (regions or [])
+                if (r.get("name") or "").strip()
+            }
+            persons_list = [
+                person for person in persons_list
+                if person.lower() not in unverified_names or person.lower() in verified_names_lower
+            ]
 
         # Regionen-Namen auch in persons_list übernehmen (Verhinderung von Redundanzen)
         for reg in (regions or []):
@@ -398,7 +437,12 @@ class XmpService:
             "bytes": len(xmp_content.encode("utf-8")),
         }
 
-    def generate_zip_export(self, items: List[Dict[str, Any]]) -> bytes:
+    def generate_zip_export(
+        self,
+        items: List[Dict[str, Any]],
+        verified_only: bool = False,
+        qdrant_service: Any = None,
+    ) -> bytes:
         """
         Bündelt XMP-Sidecar-Dateien für eine Liste ausgewählter Bilder in ein ZIP-Archiv.
         Ideal für den schnellen Export des gesamten Leuchttischs oder eines Personen-Clusters.
@@ -432,6 +476,8 @@ class XmpService:
                     signature=item.get("signature"),
                     persons=item.get("persons") or [],
                     keywords=item.get("keywords") or [],
+                    verified_only=verified_only,
+                    qdrant_service=qdrant_service,
                 )
 
                 zf.writestr(xmp_name, content.encode("utf-8"))

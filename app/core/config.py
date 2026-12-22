@@ -1,4 +1,5 @@
 from typing import Optional
+import secrets
 
 try:
     from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -134,7 +135,10 @@ class Settings(BaseSettings):
 
     # KDG-konforme Authentifizierung & Rollenverwaltung (RBAC)
     AUTH_ENABLED: bool = Field(default=True, description="Aktiviert die rollenbasierte Zugriffskontrolle (RBAC)")
-    AUTH_SECRET_KEY: str = Field(default="historisches-archiv-geheimer-schluessel-2026", description="Geheimschlüssel für Sessions/Tokens")
+    AUTH_SECRET_KEY: str = Field(
+        default_factory=lambda: secrets.token_urlsafe(32),
+        description="Geheimschlüssel für Sessions/Tokens (für Produktivbetrieb per .env setzen)",
+    )
     AUTH_SESSION_EXPIRE_HOURS: int = Field(default=24, description="Gültigkeitsdauer einer Session in Stunden")
     AUTH_LESESAAL_ANONYMOUS: bool = Field(
         default=True,
@@ -164,12 +168,21 @@ class Settings(BaseSettings):
         default="Diözesanarchiv – Nur für Forschungszwecke",
         description="Text für virtuelle Lesesaal-Wasserzeichen."
     )
-    AUTH_DEFAULT_ADMIN_USER: str = Field(default="admin", description="Standard-Admin-Benutzername")
-    AUTH_DEFAULT_ADMIN_PASSWORD: str = Field(default="archivadmin2026", description="Standard-Admin-Passwort für Initial-Seeding")
-    AUTH_DEFAULT_CURATOR_USER: str = Field(default="archivar", description="Standard-Kurator-Benutzername")
-    AUTH_DEFAULT_CURATOR_PASSWORD: str = Field(default="kurator2026", description="Standard-Kurator-Passwort")
-    AUTH_DEFAULT_VIEWER_USER: str = Field(default="lesesaal", description="Standard-Lesesaal-Benutzername")
-    AUTH_DEFAULT_VIEWER_PASSWORD: str = Field(default="lesesaal2026", description="Standard-Lesesaal-Passwort")
+    AUTH_DEFAULT_ADMIN_USER: str = Field(default="admin", description="Standard-Admin-Benutzername für Initial-Seeding")
+    AUTH_DEFAULT_ADMIN_PASSWORD: Optional[str] = Field(
+        default=None,
+        description="Optionales initiales Admin-Passwort (nur bei leerer Benutzerdatenbank per .env setzen)",
+    )
+    AUTH_DEFAULT_CURATOR_USER: str = Field(default="archivar", description="Standard-Kurator-Benutzername für Initial-Seeding")
+    AUTH_DEFAULT_CURATOR_PASSWORD: Optional[str] = Field(
+        default=None,
+        description="Optionales initiales Kurator-Passwort (nur bei leerer Benutzerdatenbank per .env setzen)",
+    )
+    AUTH_DEFAULT_VIEWER_USER: str = Field(default="lesesaal", description="Standard-Lesesaal-Benutzername für Initial-Seeding")
+    AUTH_DEFAULT_VIEWER_PASSWORD: Optional[str] = Field(
+        default=None,
+        description="Optionales initiales Lesesaal-Passwort (nur bei leerer Benutzerdatenbank per .env setzen)",
+    )
 
     # Lokale Texterkennung & Handschriften-KI (OCR / HTR für Rückseiten, Stempel, Kurrent & Fraktur)
     OCR_ENABLED: bool = Field(default=True, description="Aktiviert die lokale OCR-Pipeline (Tesseract 5)")

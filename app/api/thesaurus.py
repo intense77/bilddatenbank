@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.core.auth import User, require_curator
+from app.core.auth import User, require_curator, require_viewer
 from app.core.config import settings
 from app.core.security import validate_safe_image_path
 from app.api.deps import get_clip_service, get_qdrant_service
@@ -61,6 +61,7 @@ class ApplyTagsRequest(BaseModel):
 @router.get("/expand", response_model=QueryExpansionResponse)
 def expand_query(
     q: str = Query(..., min_length=2, description="Suchbegriff zur kirchlichen Synonym-Erweiterung"),
+    current_user: User = Depends(require_viewer),
 ):
     """
     Ermittelt kirchliche Fachbegriffe, Synonyme, Iconclass-Codes und GND-Nummern zu einem Suchbegriff.
@@ -83,7 +84,7 @@ def expand_query(
 
 
 @router.get("/categories", response_model=List[str])
-def list_categories():
+def list_categories(current_user: User = Depends(require_viewer)):
     """Liefert alle im Thesaurus erfassten Vokabular-Kategorien."""
     return thesaurus_service.get_all_categories()
 
@@ -91,6 +92,7 @@ def list_categories():
 @router.get("/terms", response_model=List[ThesaurusTerm])
 def list_terms(
     category: Optional[str] = Query(None, description="Optionaler Filter nach Kategorie"),
+    current_user: User = Depends(require_viewer),
 ):
     """Liefert den kontrollierten Fachbegriffs-Katalog."""
     return thesaurus_service.get_terms(category=category)
@@ -100,6 +102,7 @@ def list_terms(
 def suggest_terms(
     prefix: str = Query(..., min_length=1, description="Anfangsbuchstaben des Begriffs"),
     limit: int = Query(default=8, ge=1, le=20),
+    current_user: User = Depends(require_viewer),
 ):
     """Auto-Vervollständigung kirchlicher Fachbegriffe und Synonyme."""
     return thesaurus_service.autocomplete(prefix=prefix, limit=limit)
@@ -114,6 +117,7 @@ def search_authorities(
     q: Optional[str] = Query(default="", description="Suchtext in GND-Normdatenbank"),
     category: Optional[str] = Query(default=None, description="Filter nach Kategorie"),
     limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(require_viewer),
 ):
     """Durchsucht die lokale GND- und Iconclass-Normdatenbank (Offline-First)."""
     if not q:
@@ -126,6 +130,7 @@ def suggest_for_image(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
     clip: ClipService = Depends(get_clip_service),
     top_k: int = Query(default=5, ge=1, le=10),
+    current_user: User = Depends(require_viewer),
 ):
     """
     Zero-Shot Fachverschlagwortung & Trägererkennung:
@@ -154,6 +159,7 @@ def suggest_for_image(
 @router.get("/carrier")
 def analyze_carrier(
     path: str = Query(..., description="Dateipfad des Archivbildes"),
+    current_user: User = Depends(require_viewer),
 ):
     """Heuristische Träger- und Zustandserkennung anhand von Farbkanälen, Dynamik und Format."""
     safe_path = validate_safe_image_path(path)

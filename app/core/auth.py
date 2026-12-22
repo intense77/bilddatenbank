@@ -281,3 +281,50 @@ def ensure_item_accessible(
     """Wirft HTTP 403, wenn ein Bilddokument für einen Lesesaal-Nutzer gesperrt ist."""
     if is_item_blocked_for_user(file_path, user):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def _cli_main() -> None:
+    """CLI-Helfer zur sicheren Anlage eines initialen Administrator-Kontos."""
+    import argparse
+    import getpass
+    from app.services.metadata_db import metadata_db
+
+    parser = argparse.ArgumentParser(description="Benutzer-Bootstrap für das Historische Bildarchiv")
+    parser.add_argument("--create-admin", action="store_true", help="Legt ein neues Administrator-Konto an")
+    parser.add_argument("--username", default="admin", help="Benutzername (Standard: admin)")
+    parser.add_argument("--password", default=None, help="Passwort (falls weggelassen, interaktive Eingabe)")
+    parser.add_argument("--display-name", default="Archiv-Administrator", help="Anzeigename")
+    args = parser.parse_args()
+
+    if not args.create_admin:
+        parser.print_help()
+        return
+
+    username = args.username.strip()
+    if not username:
+        raise SystemExit("Fehler: Benutzername darf nicht leer sein.")
+
+    if metadata_db.get_user_by_username(username):
+        raise SystemExit(f"Fehler: Benutzer '{username}' existiert bereits.")
+
+    password = args.password
+    if not password:
+        password = getpass.getpass(f"Passwort für Administrator '{username}': ")
+        confirm = getpass.getpass("Passwort wiederholen: ")
+        if password != confirm:
+            raise SystemExit("Fehler: Passwörter stimmen nicht überein.")
+
+    if not password or len(password) < 8:
+        raise SystemExit("Fehler: Passwort muss mindestens 8 Zeichen lang sein.")
+
+    user_id = metadata_db.create_user(
+        username=username,
+        password_hash=hash_password(password),
+        role=Role.ADMIN.value,
+        display_name=args.display_name,
+    )
+    print(f"Administrator '{username}' erfolgreich angelegt (ID: {user_id}).")
+
+
+if __name__ == "__main__":
+    _cli_main()

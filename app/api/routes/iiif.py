@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Request, Response, HTTPException
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.core.auth import User, get_current_user, is_viewer_only
+from app.core.auth import User, get_current_user, is_viewer_only, require_viewer
 from app.services.iiif_service import iiif_service
 from app.services.metadata_db import metadata_db
 
@@ -88,7 +88,10 @@ async def get_iiif_manifest(
 
 
 @router.get("/{identifier}")
-async def redirect_to_info(identifier: str):
+async def redirect_to_info(
+    identifier: str,
+    current_user: User = Depends(require_viewer),
+):
     """Leitet den Basis-Identifier gemäß IIIF-Spezifikation auf /info.json weiter."""
     return RedirectResponse(url=f"/api/iiif/{identifier}/info.json", status_code=303)
 

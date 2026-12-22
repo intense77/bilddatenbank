@@ -180,16 +180,6 @@ from app.services.fixity_service import fixity_service
 from app.services.metadata_db import metadata_db
 
 
-@pytest.fixture
-def auth_headers():
-    curator_cred = f"{settings.AUTH_DEFAULT_CURATOR_USER}:{settings.AUTH_DEFAULT_CURATOR_PASSWORD}".encode("utf-8")
-    viewer_cred = f"{settings.AUTH_DEFAULT_VIEWER_USER}:{settings.AUTH_DEFAULT_VIEWER_PASSWORD}".encode("utf-8")
-    return {
-        "curator": {"Authorization": "Basic " + base64.b64encode(curator_cred).decode("ascii")},
-        "viewer": {"Authorization": "Basic " + base64.b64encode(viewer_cred).decode("ascii")},
-    }
-
-
 def test_premis_service_xml_generation(tmp_path: Path):
     """Testet die Erzeugung valider PREMIS 3.0 XML-Metadatenpakete nach ISO 14721."""
     test_img = tmp_path / "altar_bild.jpg"

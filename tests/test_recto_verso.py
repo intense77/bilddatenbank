@@ -8,7 +8,6 @@ from app.services.recto_verso_service import recto_verso_service
 from app.services.metadata_db import metadata_db
 
 client = TestClient(app)
-client.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
 
 
 def test_recto_verso_pattern_detection():
@@ -55,7 +54,7 @@ def test_recto_verso_pattern_detection():
     assert recto_verso_service.detect_relationship("archive/landschaft.jpg") is None
 
 
-def test_recto_verso_physical_files_and_api():
+def test_recto_verso_physical_files_and_api(auth_headers):
     test_dir = Path("data/test_recto_verso")
     if test_dir.exists():
         shutil.rmtree(test_dir)
@@ -104,7 +103,7 @@ def test_recto_verso_physical_files_and_api():
 
         # 4. HTTP API Endpunkte testen
         # GET /api/archive/two-sided
-        resp_get = client.get(f"/api/archive/two-sided?path={str(recto_path.resolve())}")
+        resp_get = client.get(f"/api/archive/two-sided?path={str(recto_path.resolve())}", headers=auth_headers["curator"])
         assert resp_get.status_code == 200
         data_get = resp_get.json()
         assert data_get["is_two_sided"] is True
@@ -117,6 +116,7 @@ def test_recto_verso_physical_files_and_api():
         resp_post = client.post(
             "/api/archive/two-sided/notes",
             json={"path": str(recto_path.resolve()), "notes": updated_note},
+            headers=auth_headers["curator"],
         )
         assert resp_post.status_code == 200
         assert resp_post.json()["success"] is True

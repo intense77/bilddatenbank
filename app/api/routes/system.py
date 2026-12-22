@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from app.api.deps import get_qdrant_service, clear_face_service_cache
 from app.core.config import settings
-from app.core.auth import User, require_admin, require_curator
+from app.core.auth import User, require_admin, require_curator, require_viewer
 from app.services.qdrant_service import QdrantService
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,10 @@ def toggle_face_recognition(
 
 
 @router.get("/health")
-def health_check(qdrant: QdrantService = Depends(get_qdrant_service)):
+def health_check(
+    qdrant: QdrantService = Depends(get_qdrant_service),
+    current_user: User = Depends(require_viewer),
+):
     """Prüft die Erreichbarkeit von Qdrant und gibt Statusinformationen zurück."""
     from app.services.backup_service import backup_service
 
@@ -81,7 +84,10 @@ def health_check(qdrant: QdrantService = Depends(get_qdrant_service)):
 
 
 @router.get("/collections")
-def get_collections_status(qdrant: QdrantService = Depends(get_qdrant_service)):
+def get_collections_status(
+    qdrant: QdrantService = Depends(get_qdrant_service),
+    current_user: User = Depends(require_viewer),
+):
     """Gibt Metriken zu den Bild- und Gesichts-Collections zurück."""
     try:
         images_info = qdrant.get_collection_info(settings.COLLECTION_IMAGES)
@@ -109,7 +115,7 @@ def prune_database(
 
 
 @router.get("/thumbnail-cache/stats")
-def get_thumbnail_cache_stats():
+def get_thumbnail_cache_stats(current_user: User = Depends(require_viewer)):
     """Liefert Metriken zur Speichernutzung des lokalen WebP-Thumbnail-Caches."""
     from app.services.thumbnail_service import thumbnail_service
     return thumbnail_service.get_cache_stats()
@@ -130,7 +136,7 @@ def prune_thumbnail_cache(
 
 
 @router.get("/iiif-cache/stats")
-def get_iiif_cache_stats():
+def get_iiif_cache_stats(current_user: User = Depends(require_viewer)):
     """Liefert Metriken zur Speichernutzung des lokalen IIIF-Tile-Caches."""
     from app.services.iiif_service import iiif_service
     return iiif_service.get_cache_stats()

@@ -105,10 +105,10 @@ def test_memory_guard_rejection():
     assert check_image_memory_guard(width=10000, height=10000, profile=dummy_profile) is False
 
 
-def test_thumbnail_cache_api_endpoints():
+def test_thumbnail_cache_api_endpoints(auth_headers):
     """Testet die REST-Endpunkte für Thumbnail-Cache Stats und Pruning."""
     client = TestClient(app)
-    client.headers["Authorization"] = "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"
+    client.headers.update(auth_headers["admin"])
 
     # 1. Stats
     res_stats = client.get("/api/system/thumbnail-cache/stats")
@@ -125,7 +125,7 @@ def test_thumbnail_cache_api_endpoints():
     assert "status" in prune_data
 
 
-def test_ml_idle_unload_and_endpoint():
+def test_ml_idle_unload_and_endpoint(auth_headers):
     """Prüft das Entladen gecachter ML-Modelle über unload_ml_models() und /api/system/ml/unload."""
     from fastapi.testclient import TestClient
     from app.main import app
@@ -135,7 +135,6 @@ def test_ml_idle_unload_and_endpoint():
     assert res["unloaded"] is True
 
     client = TestClient(app)
-    admin_headers = {"Authorization": "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"}
-    resp = client.post("/api/system/ml/unload", headers=admin_headers)
+    resp = client.post("/api/system/ml/unload", headers=auth_headers["admin"])
     assert resp.status_code == 200
     assert resp.json()["unloaded"] is True

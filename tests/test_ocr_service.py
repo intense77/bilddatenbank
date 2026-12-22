@@ -16,18 +16,6 @@ from app.services.recto_verso_service import recto_verso_service
 
 
 @pytest.fixture
-def auth_headers():
-    admin_cred = f"{settings.AUTH_DEFAULT_ADMIN_USER}:{settings.AUTH_DEFAULT_ADMIN_PASSWORD}".encode("utf-8")
-    curator_cred = f"{settings.AUTH_DEFAULT_CURATOR_USER}:{settings.AUTH_DEFAULT_CURATOR_PASSWORD}".encode("utf-8")
-    viewer_cred = f"{settings.AUTH_DEFAULT_VIEWER_USER}:{settings.AUTH_DEFAULT_VIEWER_PASSWORD}".encode("utf-8")
-    return {
-        "admin": {"Authorization": "Basic " + base64.b64encode(admin_cred).decode("ascii")},
-        "curator": {"Authorization": "Basic " + base64.b64encode(curator_cred).decode("ascii")},
-        "viewer": {"Authorization": "Basic " + base64.b64encode(viewer_cred).decode("ascii")},
-    }
-
-
-@pytest.fixture
 def temp_ocr_dir():
     temp_dir = tempfile.mkdtemp(prefix="test_ocr_")
     orig_dirs = list(settings.ALLOWED_IMAGE_DIRS)

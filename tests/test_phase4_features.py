@@ -120,7 +120,7 @@ def test_conservation_dossier_pdf_generation(tmp_path: Path):
         settings.ALLOWED_IMAGE_DIRS = orig_dirs
 
 
-def test_studio_lexicon_and_plausibility_analysis(tmp_path: Path):
+def test_studio_lexicon_and_plausibility_analysis(tmp_path: Path, auth_headers):
     """Prüft Fotoatelier-Stempelerkennung, Kirchenjahr-Erkennung und Amtszeiten-Plausibilität."""
     db = MetadataDatabase(tmp_path / "intel.db")
     db.upsert_photo_studio(
@@ -160,7 +160,7 @@ def test_studio_lexicon_and_plausibility_analysis(tmp_path: Path):
     assert "office_before_consecration" in warn_types
 
     # API-Endpunkt-Zugriff als Kurator prüfen
-    curator_headers = _auth_header(settings.AUTH_DEFAULT_CURATOR_USER, settings.AUTH_DEFAULT_CURATOR_PASSWORD)
+    curator_headers = auth_headers["curator"]
     client = TestClient(app)
     r_studios = client.get("/api/archive/intelligence/studios", headers=curator_headers)
     assert r_studios.status_code == 200

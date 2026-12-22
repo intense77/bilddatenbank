@@ -82,10 +82,10 @@ def test_audit_log_database(tmp_path):
     assert cluster_logs[0]["target_id"] == "cluster_42"
 
 
-def test_delete_metadata_and_audit_api():
+def test_delete_metadata_and_audit_api(auth_headers):
     """Prüft den Endpunkt /system/audit-log und die Löschung aus SQLite."""
     client = TestClient(app)
-    client.headers["Authorization"] = "Basic YXJjaGl2YXI6a3VyYXRvcjIwMjY="
+    client.headers.update(auth_headers["curator"])
     res = client.get("/system/audit-log")
     assert res.status_code == 200
     assert isinstance(res.json(), list)
@@ -127,7 +127,7 @@ def test_dynamic_gvfs_path_resolution(tmp_path, monkeypatch):
     assert resolved == real_file.resolve()
 
 
-def test_upload_streaming_size_limit_and_duplicate_skip(tmp_path: Path):
+def test_upload_streaming_size_limit_and_duplicate_skip(tmp_path: Path, auth_headers):
     """Prüft Upload-Größenlimit (413) und SHA-256-Dubletten-Erkennung im Streaming-Upload."""
     import hashlib
     from unittest.mock import patch
@@ -141,7 +141,7 @@ def test_upload_streaming_size_limit_and_duplicate_skip(tmp_path: Path):
     orig_max_mb = settings.MAX_UPLOAD_FILE_MB
     settings.ARCHIVE_DATA_DIR = str(tmp_path)
 
-    admin_headers = {"Authorization": "Basic YWRtaW46YXJjaGl2YWRtaW4yMDI2"}
+    admin_headers = auth_headers["admin"]
     try:
         # 1. Größenlimit überschritten -> HTTP 413
         settings.MAX_UPLOAD_FILE_MB = 1

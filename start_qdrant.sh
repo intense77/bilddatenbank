@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -e
 
+# Optional QDRANT_API_KEY und QDRANT_IMAGE_TAG aus .env laden
+if [ -f .env ]; then
+    QDRANT_API_KEY=$(grep -E '^QDRANT_API_KEY=' .env | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+    QDRANT_IMAGE_TAG=$(grep -E '^QDRANT_IMAGE_TAG=' .env | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)
+    export QDRANT_API_KEY
+    export QDRANT_IMAGE_TAG
+fi
+QDRANT_IMAGE_TAG="${QDRANT_IMAGE_TAG:-v1.13.4}"
+
 # Erstelle Storage-Verzeichnis falls nicht vorhanden
 mkdir -p ./qdrant_storage
 
@@ -18,12 +27,15 @@ else
         docker run -d \
             --name archive_qdrant \
             --restart unless-stopped \
-            -p 6333:6333 \
-            -p 6334:6334 \
+            -p 127.0.0.1:6333:6333 \
+            -p 127.0.0.1:6334:6334 \
+            --memory=16g \
+            --memory-swap=24g \
             -v "$(pwd)/qdrant_storage:/qdrant/storage" \
             -e QDRANT__SERVICE__ENABLE_STATIC_CONTENT=1 \
-            qdrant/qdrant:latest
+            -e QDRANT__SERVICE__API_KEY="${QDRANT_API_KEY:-}" \
+            "qdrant/qdrant:${QDRANT_IMAGE_TAG}"
     fi
 fi
 
-echo "Qdrant läuft. Dashboard: http://localhost:6333/dashboard"
+echo "Qdrant läuft lokal auf 127.0.0.1. Dashboard: http://127.0.0.1:6333/dashboard"

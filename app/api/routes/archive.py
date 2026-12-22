@@ -16,6 +16,7 @@ from app.core.auth import (
     is_viewer_only,
     require_admin,
     require_curator,
+    require_viewer,
 )
 from app.core.security import (
     ALLOWED_IMAGE_EXTENSIONS,
@@ -95,7 +96,7 @@ class CreateGazetteerEntryRequest(BaseModel):
 # --- Endpunkte ---
 
 @router.get("/registered-folders")
-async def get_registered_folders():
+async def get_registered_folders(current_user: User = Depends(require_viewer)):
     """Gibt alle autorisierten Archiv-Verzeichnisse zurück."""
     base_dirs = get_allowed_base_dirs()
     return {
@@ -105,7 +106,7 @@ async def get_registered_folders():
 
 
 @router.get("/index-progress")
-async def get_indexing_progress():
+async def get_indexing_progress(current_user: User = Depends(require_viewer)):
     """Liefert den aktuellen Verarbeitungsstatus der Ordner-Indexierung in Echtzeit."""
     from app.services.indexing_service import get_current_indexing_progress, update_indexing_progress
 
@@ -999,7 +1000,10 @@ class UpdateBatchRequest(BaseModel):
 
 
 @router.get("/batches")
-def get_import_batches(limit: int = 100):
+def get_import_batches(
+    limit: int = 100,
+    current_user: User = Depends(require_viewer),
+):
     """Gibt die Liste aller erfassten Import-Chargen und Bestände zurück."""
     from app.services.metadata_db import metadata_db
     batches = metadata_db.list_import_batches(limit=limit)
@@ -1007,7 +1011,10 @@ def get_import_batches(limit: int = 100):
 
 
 @router.get("/batches/{batch_id}")
-def get_import_batch_details(batch_id: str):
+def get_import_batch_details(
+    batch_id: str,
+    current_user: User = Depends(require_viewer),
+):
     """Liefert die Details einer einzelnen Import-Charge."""
     from app.services.metadata_db import metadata_db
     batch = metadata_db.get_import_batch(batch_id)
